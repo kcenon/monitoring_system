@@ -342,7 +342,7 @@ public:
 #endif // MONITORING_HAS_COMMON_TRANSPORT_INTERFACES
 
 #ifdef MONITORING_HAS_NETWORK_SYSTEM
-#include <kcenon/network/udp/udp_client.h>
+#include <kcenon/network/facade/udp_facade.h>
 
 namespace kcenon { namespace monitoring {
 
@@ -351,11 +351,11 @@ namespace kcenon { namespace monitoring {
  * @brief UDP transport implementation using network_system
  *
  * This implementation provides real UDP functionality by delegating
- * to network_system::udp::udp_client.
+ * to kcenon::network::facade::udp_facade.
  */
 class network_udp_transport : public udp_transport {
 private:
-    std::unique_ptr<network_system::udp::udp_client> client_;
+    std::shared_ptr<kcenon::network::interfaces::i_protocol_client> client_;
     std::string host_;
     uint16_t port_{0};
     bool connected_{false};
@@ -368,7 +368,19 @@ public:
 
     common::VoidResult connect(const std::string& host, uint16_t port) override {
         try {
-            client_ = std::make_unique<network_system::udp::udp_client>(host, port);
+            kcenon::network::facade::udp_facade::client_config cfg{};
+            cfg.host = host;
+            cfg.port = port;
+            cfg.auto_start = true;
+            auto res = kcenon::network::facade::udp_facade::create_client(cfg);
+            if (!res.is_ok()) {
+                return common::VoidResult::err(error_info(
+                    monitoring_error_code::network_error,
+                    "Connection failed: " + res.error().message,
+                    "network_udp_transport"
+                ).to_common_error());
+            }
+            client_ = std::move(res.value());
             host_ = host;
             port_ = port;
             connected_ = true;
@@ -393,8 +405,9 @@ public:
         }
 
         try {
-            auto result = client_->send(data);
-            if (!result) {
+            std::vector<uint8_t> payload(data.begin(), data.end());
+            auto result = client_->send(std::move(payload));
+            if (!result.is_ok()) {
                 send_failures_.fetch_add(1, std::memory_order_relaxed);
                 return common::VoidResult::err(error_info(
                     monitoring_error_code::network_error,
@@ -421,7 +434,10 @@ public:
     }
 
     void disconnect() override {
-        client_.reset();
+        if (client_) {
+            (void)client_->stop();
+            client_.reset();
+        }
         connected_ = false;
         host_.clear();
         port_ = 0;
