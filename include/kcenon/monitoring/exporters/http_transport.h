@@ -24,6 +24,10 @@
 #include <functional>
 #include <iostream>
 
+#ifdef MONITORING_HAS_NETWORK_SYSTEM
+#include <kcenon/network/facade/http_facade.h>
+#endif
+
 namespace kcenon { namespace monitoring {
 
 /**
@@ -238,62 +242,94 @@ private:
 };
 
 #ifdef MONITORING_HAS_NETWORK_SYSTEM
-#include <kcenon/network/core/http_client.h>
-
 /**
  * @class network_http_transport
  * @brief HTTP transport implementation using network_system
  *
  * This implementation provides real HTTP functionality by delegating
- * to network_system::core::http_client.
+ * to kcenon::network::facade::http_facade.
  */
 class network_http_transport : public http_transport {
 private:
-    std::shared_ptr<network_system::core::http_client> client_;
+    std::chrono::milliseconds timeout_;
 
 public:
     explicit network_http_transport(std::chrono::milliseconds timeout = std::chrono::milliseconds(30000))
-        : client_(std::make_shared<network_system::core::http_client>(timeout)) {}
+        : timeout_(timeout) {}
 
     common::Result<http_response> send(const http_request& request) override {
-        // Convert headers from unordered_map to map
-        std::map<std::string, std::string> headers(request.headers.begin(), request.headers.end());
-
-        // Make the actual HTTP request using network_system
-        network_system::core::Result<network_system::core::internal::http_response> net_result;
-
-        if (request.method == "GET") {
-            net_result = client_->get(request.url, {}, headers);
-        } else if (request.method == "POST") {
-            net_result = client_->post(request.url, request.body, headers);
-        } else if (request.method == "PUT") {
-            std::string body_str(request.body.begin(), request.body.end());
-            net_result = client_->put(request.url, body_str, headers);
-        } else if (request.method == "DELETE") {
-            net_result = client_->del(request.url, headers);
-        } else if (request.method == "HEAD") {
-            net_result = client_->head(request.url, headers);
-        } else if (request.method == "PATCH") {
-            std::string body_str(request.body.begin(), request.body.end());
-            net_result = client_->patch(request.url, body_str, headers);
-        } else {
-            return common::make_error<http_response>(static_cast<int>(monitoring_error_code::invalid_configuration),
+        if (request.method != "GET" && request.method != "POST" && request.method != "PUT" &&
+            request.method != "DELETE" && request.method != "HEAD" && request.method != "PATCH") {
+            return common::make_error<http_response>(
+                static_cast<int>(monitoring_error_code::invalid_configuration),
                 "Unsupported HTTP method: " + request.method);
         }
 
-        if (!net_result) {
-            return common::make_error<http_response>(static_cast<int>(monitoring_error_code::operation_failed),
+        kcenon::network::facade::http_facade::client_config cfg{};
+        cfg.timeout = request.timeout.count() > 0 ? request.timeout : timeout_;
+        cfg.enable_gzip = request.enable_compression;
+
+        std::string rest = request.url;
+        bool tls = false;
+        uint16_t default_port = 80;
+        if (rest.rfind("https://", 0) == 0) {
+            tls = true;
+            default_port = 443;
+            rest.erase(0, 8);
+        } else if (rest.rfind("http://", 0) == 0) {
+            rest.erase(0, 7);
+        }
+
+        std::string authority = rest;
+        std::string target = "/";
+        if (const auto slash = rest.find('/'); slash != std::string::npos) {
+            authority = rest.substr(0, slash);
+            target = rest.substr(slash);
+        }
+
+        std::string host = authority;
+        uint16_t port = default_port;
+        if (!authority.empty() && authority.front() == '[') {
+            const auto rb = authority.find(']');
+            if (rb == std::string::npos) {
+                return common::make_error<http_response>(
+                    static_cast<int>(monitoring_error_code::invalid_configuration),
+                    "Malformed IPv6 URL authority: " + request.url);
+            }
+            host = authority.substr(1, rb - 1);
+            if (rb + 1 < authority.size() && authority[rb + 1] == ':') {
+                port = static_cast<uint16_t>(std::stoi(authority.substr(rb + 2)));
+            }
+        } else if (const auto colon = authority.rfind(':'); colon != std::string::npos) {
+            host = authority.substr(0, colon);
+            port = static_cast<uint16_t>(std::stoi(authority.substr(colon + 1)));
+        }
+
+        cfg.host = std::move(host);
+        cfg.port = port;
+        cfg.use_tls = tls;
+
+        kcenon::network::http::http_request net_req{};
+        net_req.method = request.method;
+        net_req.target = std::move(target);
+        net_req.body = request.body;
+        net_req.headers.assign(request.headers.begin(), request.headers.end());
+
+        auto net_result = kcenon::network::facade::http_facade::send_request(cfg, net_req);
+
+        if (!net_result.is_ok()) {
+            return common::make_error<http_response>(
+                static_cast<int>(monitoring_error_code::operation_failed),
                 "HTTP request failed: " + net_result.error().message);
         }
 
-        // Convert network_system response to monitoring response
+        const auto& net_resp = net_result.value();
         http_response response;
-        response.status_code = net_result->status_code;
-        response.status_message = net_result->status_text;
-        response.body = net_result->body;
+        response.status_code = net_resp.status_code;
+        response.status_message = net_resp.reason;
+        response.body = net_resp.body;
 
-        // Convert headers
-        for (const auto& [key, value] : net_result->headers) {
+        for (const auto& [key, value] : net_resp.headers) {
             response.headers[key] = value;
         }
 
