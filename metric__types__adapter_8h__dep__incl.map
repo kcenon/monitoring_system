@@ -1,0 +1,137 @@
+<map id="include/kcenon/monitoring/interfaces/metric_types_adapter.h" name="include/kcenon/monitoring/interfaces/metric_types_adapter.h">
+<area shape="rect" id="Node000001" title="Adapter for metric types to support interface definitions." alt="" coords="2344,5,2538,67"/>
+<area shape="rect" id="Node000002" href="$logger__to__monitoring__adapter_8h.html" title="Logger system adapter using dependency injection for monitoring integration." alt="" coords="4476,208,4702,269"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="2553,36,2973,44,3534,59,4056,82,4246,96,4358,112,4411,131,4463,155,4549,208,4544,206,4460,159,4409,136,4357,118,4245,101,4056,87,3534,65,2973,50,2554,42"/>
+<area shape="rect" id="Node000007" href="$thread__to__monitoring__adapter_8h.html" title="Thread system adapter for pulling metrics from thread_system." alt="" coords="3921,208,4148,269"/>
+<area shape="poly" id="edge5_Node000001_Node000007" title=" " alt="" coords="2553,41,2904,67,3121,87,3339,112,3656,162,3924,214,3918,214,3655,167,3338,118,3121,93,2904,72,2553,47"/>
+<area shape="rect" id="Node000009" href="$battery__collector_8h.html" title="Battery status monitoring collector." alt="" coords="746,326,960,370"/>
+<area shape="poly" id="edge9_Node000001_Node000009" title=" " alt="" coords="2326,39,2168,46,1965,58,1740,81,1627,97,1516,118,1436,137,1376,158,1238,210,912,328,910,323,1236,205,1374,153,1435,132,1515,112,1626,92,1740,76,1965,53,2168,41,2331,38"/>
+<area shape="rect" id="Node000016" href="$collector__base_8h.html" title="CRTP base class for metric collectors." alt="" coords="1889,115,2087,160"/>
+<area shape="poly" id="edge13_Node000001_Node000016" title=" " alt="" coords="2331,62,2088,117,2087,112,2326,63"/>
+<area shape="rect" id="Node000017" href="$platform__metrics__collector_8h.html" title="Unified platform&#45;agnostic metrics collector." alt="" coords="1203,317,1407,379"/>
+<area shape="poly" id="edge60_Node000001_Node000017" title=" " alt="" coords="2326,41,2214,50,2078,64,1931,86,1787,118,1726,137,1679,156,1577,210,1527,241,1477,272,1378,319,1376,314,1475,267,1524,236,1575,205,1677,151,1724,132,1786,112,1930,80,2077,59,2214,45,2331,40"/>
+<area shape="rect" id="Node000020" href="$collector__plugin_8h.html" title="Plugin interface for metric collectors." alt="" coords="1891,216,2085,261"/>
+<area shape="poly" id="edge85_Node000001_Node000020" title=" " alt="" coords="2361,73,2037,218,2036,213,2356,74"/>
+<area shape="rect" id="Node000022" href="$container__collector_8h.html" title="Container metrics collector for Docker/cgroup monitoring." alt="" coords="48,326,275,370"/>
+<area shape="poly" id="edge56_Node000001_Node000022" title=" " alt="" coords="2326,41,2029,53,1639,68,1255,90,1097,103,976,118,876,136,799,157,625,210,231,328,229,323,623,205,798,152,875,131,975,112,1096,98,1255,85,1638,63,2028,47,2331,40"/>
+<area shape="rect" id="Node000024" href="$gpu__collector_8h.html" title="GPU metrics monitoring collector." alt="" coords="299,326,493,370"/>
+<area shape="poly" id="edge57_Node000001_Node000024" title=" " alt="" coords="2326,37,2114,43,1828,54,1504,77,1339,95,1178,118,1076,136,998,156,822,210,622,273,459,328,457,323,621,268,820,205,997,151,1075,131,1177,112,1338,90,1503,72,1827,49,2114,38,2331,37"/>
+<area shape="rect" id="Node000026" href="$interrupt__collector_8h.html" title="Hardware and software interrupt statistics monitoring collector." alt="" coords="1431,326,1654,370"/>
+<area shape="poly" id="edge58_Node000001_Node000026" title=" " alt="" coords="2326,38,2230,46,2115,59,1995,82,1935,98,1878,117,1829,139,1781,165,1692,224,1618,282,1566,328,1564,323,1615,278,1689,220,1779,161,1827,134,1876,113,1934,93,1993,76,2114,53,2229,41,2331,37"/>
+<area shape="rect" id="Node000028" href="$network__metrics__collector_8h.html" title="Unified network metrics collector for socket buffers and TCP states." alt="" coords="2340,317,2542,379"/>
+<area shape="poly" id="edge59_Node000001_Node000028" title=" " alt="" coords="2443,80,2443,318,2439,315,2439,84"/>
+<area shape="rect" id="Node000031" href="$power__collector_8h.html" title="Power consumption monitoring collector." alt="" coords="517,326,723,370"/>
+<area shape="poly" id="edge67_Node000001_Node000031" title=" " alt="" coords="2326,37,2143,43,1901,54,1631,78,1494,95,1360,118,1260,139,1159,165,964,224,795,282,674,328,673,323,794,277,962,219,1157,160,1259,134,1359,112,1493,90,1630,72,1901,49,2143,38,2331,37"/>
+<area shape="rect" id="Node000033" href="$process__metrics__collector_8h.html" title="Unified process&#45;level metrics collector." alt="" coords="2118,317,2316,379"/>
+<area shape="poly" id="edge68_Node000001_Node000033" title=" " alt="" coords="2413,78,2240,319,2237,315,2408,81"/>
+<area shape="rect" id="Node000035" href="$security__collector_8h.html" title="Security event monitoring collector." alt="" coords="2565,326,2784,370"/>
+<area shape="poly" id="edge69_Node000001_Node000035" title=" " alt="" coords="2474,77,2661,326,2656,324,2471,82"/>
+<area shape="rect" id="Node000037" href="$smart__collector_8h.html" title="S.M.A.R.T. disk health monitoring collector." alt="" coords="2808,326,3013,370"/>
+<area shape="poly" id="edge70_Node000001_Node000037" title=" " alt="" coords="2500,73,2881,326,2875,325,2499,78"/>
+<area shape="rect" id="Node000039" href="$temperature__collector_8h.html" title="Hardware temperature monitoring collector." alt="" coords="984,317,1178,379"/>
+<area shape="poly" id="edge71_Node000001_Node000039" title=" " alt="" coords="2326,39,2193,47,2026,60,1843,82,1752,98,1663,118,1513,162,1367,217,1239,273,1141,319,1140,314,1236,268,1365,212,1511,157,1662,112,1751,93,1843,77,2025,55,2192,42,2331,39"/>
+<area shape="rect" id="Node000041" href="$uptime__collector_8h.html" title="System uptime monitoring collector." alt="" coords="3036,326,3249,370"/>
+<area shape="poly" id="edge72_Node000001_Node000041" title=" " alt="" coords="2523,71,3096,325,3091,325,2522,76"/>
+<area shape="rect" id="Node000043" href="$vm__collector_8h.html" title="Virtualization metrics collector." alt="" coords="3273,326,3468,370"/>
+<area shape="poly" id="edge73_Node000001_Node000043" title=" " alt="" coords="2553,70,2687,112,3311,325,3306,325,2686,118,2552,75"/>
+<area shape="rect" id="Node000049" href="$plugin__metric__collector_8h.html" title="Plugin interface for metric collectors with a dynamic data source." alt="" coords="3600,208,3794,269"/>
+<area shape="poly" id="edge61_Node000001_Node000049" title=" " alt="" coords="2554,41,2857,64,3039,85,3222,112,3323,133,3425,157,3602,208,3597,207,3424,162,3322,138,3221,118,3039,90,2856,70,2554,46"/>
+<area shape="rect" id="Node000055" href="$event__types_8h.html" title="Common event type definitions for monitoring system." alt="" coords="4151,115,4345,160"/>
+<area shape="poly" id="edge74_Node000001_Node000055" title=" " alt="" coords="2554,41,4153,130,4148,131,2554,46"/>
+<area shape="rect" id="Node000057" href="$metric__collector__interface_8h.html" title="Abstract interface for metric collection components." alt="" coords="4726,208,4925,269"/>
+<area shape="poly" id="edge80_Node000001_Node000057" title=" " alt="" coords="2554,35,2949,40,3492,51,3772,61,4034,74,4259,91,4430,112,4517,131,4603,155,4751,207,4746,207,4601,160,4516,136,4429,118,4259,97,4033,80,3772,67,3491,57,2949,45,2554,41"/>
+<area shape="rect" id="Node000059" href="$observer__interface_8h.html" title="Observer pattern interface for monitoring system event handling." alt="" coords="4711,115,4939,160"/>
+<area shape="poly" id="edge82_Node000001_Node000059" title=" " alt="" coords="2554,36,2901,43,3407,57,4001,79,4608,112,4713,124,4708,124,4608,118,4001,85,3407,62,2900,49,2554,42"/>
+<area shape="rect" id="Node000003" href="$logger__adapters_8h.html" title="Consolidated logger system adapters for monitoring_system." alt="" coords="4452,326,4655,370"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="4576,282,4562,327,4559,323,4572,286"/>
+<area shape="rect" id="Node000004" href="$event__bus__example_8cpp.html" title="Example demonstrating event&#45;driven monitoring system." alt="" coords="4247,427,4403,472"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="4492,377,4376,429,4375,424,4487,378"/>
+<area shape="rect" id="Node000006" href="$test__event__bus_8cpp.html" title="Test for event&#45;driven communication system." alt="" coords="4474,427,4632,472"/>
+<area shape="poly" id="edge4_Node000003_Node000006" title=" " alt="" coords="4555,384,4555,429,4551,425,4551,388"/>
+<area shape="rect" id="Node000008" href="$thread__adapters_8h.html" title="Consolidated thread system adapters for monitoring_system." alt="" coords="4223,326,4427,370"/>
+<area shape="poly" id="edge6_Node000007_Node000008" title=" " alt="" coords="4131,273,4269,326,4264,325,4130,278"/>
+<area shape="poly" id="edge7_Node000008_Node000004" title=" " alt="" coords="4327,384,4327,429,4323,425,4323,388"/>
+<area shape="poly" id="edge8_Node000008_Node000006" title=" " alt="" coords="4390,375,4506,427,4501,426,4389,380"/>
+<area shape="rect" id="Node000010" href="$builtin__collectors_8h.html" title="Registration of built&#45;in metric collectors with the registry." alt="" coords="2129,427,2327,472"/>
+<area shape="poly" id="edge10_Node000009_Node000010" title=" " alt="" coords="946,372,972,376,1145,397,1292,406,1422,408,1544,406,1665,403,1796,402,1943,409,2117,424,2131,429,2126,428,2117,430,1943,414,1796,408,1665,408,1544,411,1422,413,1292,412,1145,402,971,382,945,377"/>
+<area shape="rect" id="Node000013" href="$metrics__provider_8h.html" title="Platform abstraction layer for system metrics collection." alt="" coords="751,427,958,472"/>
+<area shape="poly" id="edge11_Node000009_Node000013" title=" " alt="" coords="856,384,856,428,852,425,852,388"/>
+<area shape="rect" id="Node000015" href="$test__battery__collector_8cpp.html" title=" " alt="" coords="563,427,727,472"/>
+<area shape="poly" id="edge12_Node000009_Node000015" title=" " alt="" coords="797,377,691,429,690,424,791,378"/>
+<area shape="poly" id="edge14_Node000016_Node000017" title=" " alt="" coords="1910,164,1577,272,1408,321,1407,316,1575,267,1905,165"/>
+<area shape="poly" id="edge18_Node000016_Node000020" title=" " alt="" coords="1990,173,1990,218,1986,214,1986,177"/>
+<area shape="poly" id="edge16_Node000017_Node000010" title=" " alt="" coords="1422,377,1528,391,1618,399,1771,404,1924,407,2013,413,2117,424,2131,429,2126,428,2117,430,2013,418,1924,412,1771,409,1618,404,1528,396,1422,382"/>
+<area shape="rect" id="Node000018" href="$platform__metrics__example_8cpp.html" title="Demonstrates platform_metrics_collector usage." alt="" coords="1204,427,1406,472"/>
+<area shape="poly" id="edge15_Node000017_Node000018" title=" " alt="" coords="1307,393,1307,428,1303,425,1303,397"/>
+<area shape="rect" id="Node000019" href="$test__platform__metrics__collector_8cpp.html" title=" " alt="" coords="1430,427,1660,472"/>
+<area shape="poly" id="edge17_Node000017_Node000019" title=" " alt="" coords="1393,383,1495,427,1490,426,1392,388"/>
+<area shape="poly" id="edge20_Node000020_Node000009" title=" " alt="" coords="1873,243,1701,252,1475,265,1224,287,972,320,932,328,931,323,971,315,1224,282,1475,260,1700,246,1878,242"/>
+<area shape="poly" id="edge32_Node000020_Node000017" title=" " alt="" coords="1878,251,1664,280,1420,320,1408,322,1407,317,1419,315,1663,275,1873,252"/>
+<area shape="rect" id="Node000021" href="$example__plugin_8cpp.html" title="Example dynamically loaded collector plugin." alt="" coords="1678,326,1871,370"/>
+<area shape="poly" id="edge19_Node000020_Node000021" title=" " alt="" coords="1934,268,1818,328,1817,323,1928,269"/>
+<area shape="poly" id="edge21_Node000020_Node000022" title=" " alt="" coords="1872,243,1532,254,1073,269,619,291,430,305,287,320,244,328,242,323,286,315,430,299,618,286,1073,264,1532,248,1878,242"/>
+<area shape="poly" id="edge23_Node000020_Node000024" title=" " alt="" coords="1873,243,1572,254,1177,270,789,292,628,305,506,320,468,328,466,323,505,315,627,300,788,286,1177,265,1572,249,1878,242"/>
+<area shape="poly" id="edge25_Node000020_Node000026" title=" " alt="" coords="1886,265,1666,320,1633,328,1632,323,1665,315,1880,265"/>
+<area shape="poly" id="edge28_Node000020_Node000028" title=" " alt="" coords="2100,262,2328,315,2343,321,2337,320,2327,320,2100,267"/>
+<area shape="poly" id="edge33_Node000020_Node000031" title=" " alt="" coords="1873,240,1663,246,1379,257,1058,280,895,298,735,320,696,328,695,323,734,315,894,292,1057,275,1379,252,1663,240,1878,239"/>
+<area shape="poly" id="edge35_Node000020_Node000033" title=" " alt="" coords="2049,265,2155,317,2150,316,2047,271"/>
+<area shape="poly" id="edge39_Node000020_Node000035" title=" " alt="" coords="2100,249,2312,276,2554,315,2593,325,2588,325,2553,320,2311,281,2100,254"/>
+<area shape="poly" id="edge42_Node000020_Node000037" title=" " alt="" coords="2101,242,2415,266,2606,286,2796,315,2836,325,2830,325,2795,320,2605,292,2415,271,2101,248"/>
+<area shape="poly" id="edge45_Node000020_Node000039" title=" " alt="" coords="1872,245,1565,270,1378,291,1191,320,1179,322,1178,317,1190,315,1377,286,1565,265,1878,245"/>
+<area shape="poly" id="edge48_Node000020_Node000041" title=" " alt="" coords="2100,239,2279,246,2510,259,2767,281,3026,315,3067,325,3062,325,3025,320,2767,286,2509,264,2279,251,2101,245"/>
+<area shape="poly" id="edge51_Node000020_Node000043" title=" " alt="" coords="2101,236,2317,239,2606,250,2933,273,3099,291,3262,315,3301,325,3296,325,3261,320,3098,297,2932,279,2606,255,2317,244,2101,242"/>
+<area shape="rect" id="Node000045" href="$collector__registry_8h.html" title="Registry for managing collector plugin lifecycle." alt="" coords="1895,326,2094,370"/>
+<area shape="poly" id="edge54_Node000020_Node000045" title=" " alt="" coords="1992,275,1995,327,1991,324,1988,279"/>
+<area shape="rect" id="Node000023" href="$test__container__collector_8cpp.html" title=" " alt="" coords="5,427,184,472"/>
+<area shape="poly" id="edge22_Node000022_Node000023" title=" " alt="" coords="141,382,111,428,107,425,136,385"/>
+<area shape="rect" id="Node000025" href="$test__gpu__collector_8cpp.html" title=" " alt="" coords="208,427,357,472"/>
+<area shape="poly" id="edge24_Node000024_Node000025" title=" " alt="" coords="362,380,308,429,306,424,357,382"/>
+<area shape="poly" id="edge26_Node000026_Node000010" title=" " alt="" coords="1641,372,1666,376,1792,394,1891,402,1990,409,2118,424,2131,429,2126,429,2117,430,1990,415,1891,407,1791,399,1665,382,1641,377"/>
+<area shape="rect" id="Node000027" href="$test__interrupt__collector_8cpp.html" title=" " alt="" coords="1684,427,1857,472"/>
+<area shape="poly" id="edge27_Node000026_Node000027" title=" " alt="" coords="1607,375,1723,427,1718,426,1606,380"/>
+<area shape="poly" id="edge30_Node000028_Node000010" title=" " alt="" coords="2365,385,2275,429,2274,424,2360,387"/>
+<area shape="rect" id="Node000029" href="$system__collectors__example_8cpp.html" title="Demonstrates unified system collectors usage." alt="" coords="2602,427,2809,472"/>
+<area shape="poly" id="edge29_Node000028_Node000029" title=" " alt="" coords="2536,382,2650,427,2645,426,2535,387"/>
+<area shape="rect" id="Node000030" href="$test__network__metrics__collector_8cpp.html" title=" " alt="" coords="2351,427,2577,472"/>
+<area shape="poly" id="edge31_Node000028_Node000030" title=" " alt="" coords="2453,392,2461,428,2457,425,2450,397"/>
+<area shape="rect" id="Node000032" href="$test__power__collector_8cpp.html" title=" " alt="" coords="381,427,538,472"/>
+<area shape="poly" id="edge34_Node000031_Node000032" title=" " alt="" coords="574,378,496,429,494,424,569,380"/>
+<area shape="poly" id="edge37_Node000033_Node000010" title=" " alt="" coords="2224,393,2228,428,2223,425,2220,397"/>
+<area shape="poly" id="edge36_Node000033_Node000029" title=" " alt="" coords="2332,377,2604,429,2598,429,2331,382"/>
+<area shape="rect" id="Node000034" href="$test__process__metrics__collector_8cpp.html" title=" " alt="" coords="1882,427,2105,472"/>
+<area shape="poly" id="edge38_Node000033_Node000034" title=" " alt="" coords="2137,385,2043,429,2042,424,2132,386"/>
+<area shape="poly" id="edge40_Node000035_Node000010" title=" " alt="" coords="2575,374,2554,382,2328,430,2327,425,2553,376,2570,375"/>
+<area shape="rect" id="Node000036" href="$test__security__collector_8cpp.html" title=" " alt="" coords="2832,427,3002,472"/>
+<area shape="poly" id="edge41_Node000035_Node000036" title=" " alt="" coords="2742,374,2867,427,2861,426,2741,379"/>
+<area shape="poly" id="edge43_Node000037_Node000010" title=" " alt="" coords="2821,374,2796,382,2668,400,2568,408,2467,415,2339,430,2328,431,2327,426,2338,424,2467,409,2567,403,2668,395,2795,376,2816,375"/>
+<area shape="rect" id="Node000038" href="$test__smart__collector_8cpp.html" title=" " alt="" coords="3026,427,3182,472"/>
+<area shape="poly" id="edge44_Node000037_Node000038" title=" " alt="" coords="2967,375,3064,427,3059,426,2966,381"/>
+<area shape="poly" id="edge46_Node000039_Node000013" title=" " alt="" coords="1001,385,905,429,904,424,996,386"/>
+<area shape="rect" id="Node000040" href="$test__temperature__collector_8cpp.html" title=" " alt="" coords="982,427,1180,472"/>
+<area shape="poly" id="edge47_Node000039_Node000040" title=" " alt="" coords="1083,393,1083,428,1079,425,1079,397"/>
+<area shape="poly" id="edge49_Node000041_Node000010" title=" " alt="" coords="3052,374,3026,382,2922,396,2833,404,2682,409,2531,412,2443,418,2339,430,2327,431,2327,426,2338,424,2442,413,2531,407,2682,404,2833,399,2921,391,3025,376,3047,375"/>
+<area shape="rect" id="Node000042" href="$test__uptime__collector_8cpp.html" title=" " alt="" coords="3206,427,3370,472"/>
+<area shape="poly" id="edge50_Node000041_Node000042" title=" " alt="" coords="3188,377,3259,427,3253,426,3186,382"/>
+<area shape="poly" id="edge52_Node000043_Node000010" title=" " alt="" coords="3287,374,3262,382,3122,400,3003,409,2899,412,2801,411,2598,411,2479,416,2339,430,2327,431,2327,426,2338,424,2478,411,2598,405,2801,406,2898,407,3003,404,3122,395,3261,376,3282,375"/>
+<area shape="rect" id="Node000044" href="$test__vm__collector_8cpp.html" title=" " alt="" coords="3393,427,3542,472"/>
+<area shape="poly" id="edge53_Node000043_Node000044" title=" " alt="" coords="3403,379,3449,428,3444,426,3401,384"/>
+<area shape="poly" id="edge55_Node000045_Node000010" title=" " alt="" coords="2060,374,2179,427,2174,426,2059,380"/>
+<area shape="rect" id="Node000050" href="$system__resource__collector_8h.html" title="System resource collector for CPU, memory, and disk metrics." alt="" coords="3492,317,3695,379"/>
+<area shape="poly" id="edge62_Node000049_Node000050" title=" " alt="" coords="3660,279,3623,319,3621,314,3655,281"/>
+<area shape="rect" id="Node000052" href="$container__plugin_8h.html" title="Container monitoring plugin for Docker and Kubernetes metrics." alt="" coords="3719,317,3921,379"/>
+<area shape="poly" id="edge65_Node000049_Node000052" title=" " alt="" coords="3744,277,3788,318,3783,316,3742,282"/>
+<area shape="rect" id="Node000054" href="$hardware__plugin_8h.html" title="Hardware monitoring plugin for battery, power, temperature, and GPU metrics." alt="" coords="3945,317,4148,379"/>
+<area shape="poly" id="edge66_Node000049_Node000054" title=" " alt="" coords="3810,272,3951,317,3945,316,3809,277"/>
+<area shape="poly" id="edge64_Node000050_Node000010" title=" " alt="" coords="3479,379,3304,403,3157,412,3028,414,2907,412,2786,409,2657,408,2510,414,2339,430,2327,431,2327,426,2338,424,2510,409,2656,403,2786,403,2907,406,3028,409,3157,407,3304,397,3474,379"/>
+<area shape="poly" id="edge63_Node000050_Node000029" title=" " alt="" coords="3479,379,3377,396,3292,404,3147,409,3003,413,2919,419,2820,430,2810,431,2809,426,2820,424,2918,414,3003,408,3147,404,3292,399,3377,391,3474,380"/>
+<area shape="poly" id="edge76_Node000055_Node000002" title=" " alt="" coords="4337,162,4487,207,4482,207,4337,167"/>
+<area shape="poly" id="edge75_Node000055_Node000004" title=" " alt="" coords="4227,171,4213,209,4200,257,4192,296,4195,334,4213,378,4236,405,4268,427,4263,426,4233,409,4208,380,4189,335,4187,296,4195,256,4208,207,4223,174"/>
+<area shape="poly" id="edge78_Node000055_Node000006" title=" " alt="" coords="4334,163,4376,182,4415,206,4431,222,4441,238,4450,253,4467,267,4495,280,4522,284,4574,282,4598,280,4623,284,4646,294,4669,316,4678,332,4681,347,4677,363,4669,380,4644,409,4613,429,4611,424,4641,405,4664,378,4672,361,4675,347,4673,334,4664,319,4643,299,4621,289,4598,286,4574,287,4521,290,4493,285,4464,272,4446,256,4436,241,4427,225,4412,210,4373,186,4333,168"/>
+<area shape="poly" id="edge77_Node000055_Node000007" title=" " alt="" coords="4190,166,4100,210,4099,204,4185,167"/>
+<area shape="rect" id="Node000056" href="$thread__safety__tests_8cpp.html" title=" " alt="" coords="4222,216,4402,261"/>
+<area shape="poly" id="edge79_Node000055_Node000056" title=" " alt="" coords="4271,170,4300,217,4296,215,4269,175"/>
+<area shape="rect" id="Node000058" href="$test__interfaces__compile_8cpp.html" title="Compilation test for new monitoring interfaces." alt="" coords="4800,326,4986,370"/>
+<area shape="poly" id="edge81_Node000057_Node000058" title=" " alt="" coords="4853,280,4882,327,4877,324,4851,285"/>
+<area shape="poly" id="edge83_Node000059_Node000057" title=" " alt="" coords="4827,173,4827,209,4823,205,4823,177"/>
+<area shape="poly" id="edge84_Node000059_Node000058" title=" " alt="" coords="4897,165,4921,183,4939,206,4946,222,4948,239,4942,271,4928,302,4911,328,4909,323,4924,299,4937,270,4942,238,4940,223,4935,209,4918,187,4896,170"/>
+</map>
