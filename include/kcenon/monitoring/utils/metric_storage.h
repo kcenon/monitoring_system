@@ -287,6 +287,18 @@ public:
         size_t stored = 0;
 
         for (const auto& metric : batch.metrics) {
+            // Enforce cardinality cap on the batch path too: only accept metrics
+            // whose name_hash is already registered in hash_to_name_. Unregistered
+            // hashes cannot be materialized during flush() and would otherwise
+            // evict known metrics from the ring buffer and inflate stored counts.
+            {
+                std::shared_lock<std::shared_mutex> rlock(mutex_);
+                if (hash_to_name_.find(metric.metadata.name_hash) == hash_to_name_.end()) {
+                    stats_.total_metrics_dropped.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
+            }
+
             compact_metric_value copy = metric;
             auto result = incoming_buffer_->write(std::move(copy));
             if (result.is_ok()) {
