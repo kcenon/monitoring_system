@@ -437,16 +437,7 @@ cmake --build build
 
 ## Historical Performance Data
 
-### Version Comparison
-
-| Version | Counter Ops/sec | Span Creation | Memory (10K metrics) |
-|---------|-----------------|---------------|----------------------|
-| v1.0.0 | 8.2M | 1.8M | 52 MB |
-| v1.1.0 | 9.5M | 2.1M | 48 MB |
-| v1.2.0 | 10.2M | 2.4M | 45 MB |
-| v1.3.0 (current) | 10.5M | 2.5M | 42 MB |
-
-**Improvement Trajectory**: +28% throughput, +39% span creation, -19% memory over 3 versions
+> **Note**: The latest tagged release is `v0.1.0` (`CMakeLists.txt` version `1.0.0`). See the CI [Performance Regression workflow](../.github/workflows/perf-regression.yml) for current automated benchmark checks.
 
 ---
 
