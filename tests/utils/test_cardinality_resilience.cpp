@@ -141,4 +141,39 @@ TEST_F(CardinalityResilienceTest, ConcurrentHighCardinalityStormIsThreadSafe) {
     EXPECT_GE(storage.get_stats().total_metrics_dropped.load(), rejected_total.load());
 }
 
+TEST_F(CardinalityResilienceTest, BatchPathDropsUnregisteredMetricsAndPreservesKnownSeries) {
+    metric_storage_config config;
+    config.ring_buffer_capacity = 32;
+    config.max_metrics = 4;
+    config.time_series_max_points = 16;
+    config.enable_background_processing = false;
+
+    auto storage_res = metric_storage::create(config);
+    ASSERT_TRUE(storage_res.is_ok());
+    auto& storage = *storage_res.value();
+
+    // Register one known metric
+    ASSERT_TRUE(storage.store_metric("known_batch_metric", 1.0).is_ok());
+    storage.flush();
+
+    // Build a batch mixing known and many unregistered high-cardinality hashes
+    metric_batch batch;
+    batch.metrics.emplace_back(create_metric_metadata("known_batch_metric", metric_type::gauge), 42.0);
+    for (size_t i = 0; i < 64; ++i) {
+        batch.metrics.emplace_back(
+            create_metric_metadata("unregistered_flood_" + std::to_string(i), metric_type::gauge),
+            static_cast<double>(i));
+    }
+
+    const size_t stored = storage.store_metrics_batch(batch);
+    EXPECT_EQ(stored, 1u);
+    EXPECT_GE(storage.get_stats().total_metrics_dropped.load(), 64u);
+
+    storage.flush();
+    EXPECT_EQ(storage.series_count(), 1u);
+    auto latest = storage.get_latest_value("known_batch_metric");
+    ASSERT_TRUE(latest.is_ok());
+    EXPECT_DOUBLE_EQ(latest.value(), 42.0);
+}
+
 }  // namespace
