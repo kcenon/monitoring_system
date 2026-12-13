@@ -427,7 +427,7 @@ int main() {
 ```cmake
 # Add monitoring system
 add_subdirectory(monitoring_system)
-target_link_libraries(your_target PRIVATE monitoring_system)
+target_link_libraries(your_target PRIVATE monitoring_system::monitoring_system)
 
 # Optional: Add ecosystem integration
 add_subdirectory(thread_system)
@@ -448,12 +448,12 @@ include(FetchContent)
 FetchContent_Declare(
     monitoring_system
     GIT_REPOSITORY https://github.com/kcenon/monitoring_system.git
-    GIT_TAG v1.0.0 # Pin to a specific release tag; do NOT use main
+    GIT_TAG v0.1.0 # Pin to a specific release tag; do NOT use main
 )
 
 FetchContent_MakeAvailable(monitoring_system)
 
-target_link_libraries(your_target PRIVATE monitoring_system)
+target_link_libraries(your_target PRIVATE monitoring_system::monitoring_system)
 ```
 
 ### Build Options
@@ -462,15 +462,15 @@ target_link_libraries(your_target PRIVATE monitoring_system)
 # Build with tests and examples
 cmake -B build \
   -DCMAKE_BUILD_TYPE=Release \
-  -DBUILD_TESTS=ON \
-  -DBUILD_EXAMPLES=ON \
-  -DBUILD_BENCHMARKS=OFF
+  -DMONITORING_BUILD_TESTS=ON \
+  -DMONITORING_BUILD_EXAMPLES=ON \
+  -DMONITORING_BUILD_BENCHMARKS=OFF
 
 # Enable ecosystem integration
 cmake -B build \
-  -DBUILD_WITH_COMMON_SYSTEM=ON \
-  -DTHREAD_SYSTEM_INTEGRATION=ON \
-  -DLOGGER_SYSTEM_INTEGRATION=ON
+  -DMONITORING_WITH_COMMON_SYSTEM=ON \
+  -DMONITORING_WITH_THREAD_SYSTEM=ON \
+  -DMONITORING_WITH_LOGGER_SYSTEM=ON
 ```
 
 ---
@@ -511,7 +511,7 @@ cmake --build build --target monitoring_system_tests
 ./build/tests/monitoring_system_tests --gtest_filter="*Performance*"
 
 # Generate coverage report
-cmake -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
+cmake -B build -DCMAKE_BUILD_TYPE=Debug -DMONITORING_ENABLE_COVERAGE=ON
 cmake --build build
 ./build/tests/monitoring_system_tests
 make coverage
@@ -526,9 +526,9 @@ make coverage
 
 ---
 
-## API Stability (v1.0)
+## API Stability
 
-Starting with v1.0.0, the public API is **frozen** under [Semantic Versioning](https://semver.org/):
+The public API targets [Semantic Versioning](https://semver.org/) stabilization for the upcoming `v1.0.0` release (latest tagged release: `v0.1.0`):
 
 - **Patch releases** (1.0.x): Bug fixes only, no API changes.
 - **Minor releases** (1.x.0): Backward-compatible additions; existing code continues to compile.
@@ -594,9 +594,7 @@ The stable CMake export target is `monitoring_system::monitoring_system`.
 - ✅ UndefinedBehaviorSanitizer: 0 issues
 
 **Static Analysis**:
-- ✅ clang-tidy: 0 warnings
-- ✅ cppcheck: 0 warnings
-- ✅ cpplint: 0 issues
+- `clang-tidy` and `cppcheck` run in baseline-collection mode; the current warning count is published in `docs/performance/STATIC_ANALYSIS_BASELINE.md`.
 
 🏆 [Production Quality Metrics →](docs/PRODUCTION_QUALITY.md)
 
@@ -654,7 +652,6 @@ monitoring_system::set_logger(logger_system::get_logger());
 ## Support & Contributing
 
 ### Get Help
-- 💬 [GitHub Discussions](https://github.com/kcenon/monitoring_system/discussions) - Ask questions
 - 🐛 [Issue Tracker](https://github.com/kcenon/monitoring_system/issues) - Report bugs
 - 📧 Email: kcenon@naver.com
 
