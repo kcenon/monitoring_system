@@ -27,6 +27,12 @@ add_library(monitoring_system STATIC
     ${MONITORING_SOURCES}
     ${MONITORING_HEADERS}
 )
+if(NOT TARGET monitoring_system::monitoring_system)
+    add_library(monitoring_system::monitoring_system ALIAS monitoring_system)
+endif()
+if(NOT TARGET monitoring_system::monitoring_system_interface)
+    add_library(monitoring_system::monitoring_system_interface ALIAS monitoring_system_interface)
+endif()
 
 target_include_directories(monitoring_system
     PUBLIC
