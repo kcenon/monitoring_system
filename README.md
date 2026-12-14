@@ -7,6 +7,8 @@
 
 # Monitoring System
 
+**Status: active** | **Latest published release:** [v0.1.0](https://github.com/kcenon/monitoring_system/releases/tag/v0.1.0) (version `1.0.0` staged, untagged)
+
 > **Language:** **English** | [한국어](README.kr.md)
 
 ## Table of Contents
@@ -114,7 +116,7 @@ common_system (interfaces) ← monitoring_system implements IMonitor
 
 **Benefits**: Interface-only dependencies, independent compilation, runtime DI, clean separation
 
-📖 [Complete Ecosystem Integration Guide →](docs/ECOSYSTEM.md)
+📖 [Complete Ecosystem Integration Guide →](docs/ECOSYSTEM.md) | [kcenon Ecosystem Overview →](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md)
 
 ---
 
@@ -615,25 +617,70 @@ The stable CMake export target is `monitoring_system::monitoring_system`.
 
 ### Ecosystem Dependency Map
 
+Solid arrows = required ecosystem dependencies; dashed arrows = optional or integration-mode dependencies.
+
 ```mermaid
 graph TD
-    A[common_system] --> B[thread_system]
-    A --> C[container_system]
-    B --> D[logger_system]
-    B --> E[monitoring_system]
-    D --> F[database_system]
-    E --> F
-    F --> G[network_system]
-    G --> H[pacs_system]
+    common["Tier 0: common_system"]
+    thread["Tier 1: thread_system"]
+    container["Tier 1: container_system"]
+    logger["Tier 2: logger_system"]
+    monitoring["Tier 3: monitoring_system"]
+    database["Tier 3: database_system"]
+    network["Tier 4: network_system (Zero-Asio)"]
+    messaging["Tier 5: messaging_system (experimental)"]
+    file_trans["Tier 5: file_trans_system"]
+    pacs["Tier 5: pacs_system"]
+    bridge["Tier 6: pacs_bridge"]
+    viewer["Tier 6: dicom_viewer"]
 
-    style E fill:#f9f,stroke:#333,stroke-width:3px
+    thread --> common
+    container --> common
+    logger --> common
+    logger -.-> thread
+    monitoring --> common
+    monitoring --> thread
+    monitoring -.-> logger
+    monitoring -.-> network
+    database --> common
+    database -.-> thread
+    database -.-> container
+    database -.-> logger
+    database -.-> monitoring
+    network --> common
+    network --> thread
+    messaging --> common
+    messaging --> thread
+    messaging --> container
+    messaging -.-> network
+    messaging -.-> logger
+    messaging -.-> monitoring
+    messaging -.-> database
+    file_trans --> common
+    file_trans --> thread
+    file_trans --> container
+    file_trans --> network
+    file_trans -.-> logger
+    pacs --> common
+    pacs --> thread
+    pacs --> container
+    pacs --> logger
+    pacs --> network
+    pacs -.-> database
+    pacs -.-> monitoring
+    bridge -.-> pacs
+    bridge -.-> messaging
+    bridge -.-> network
+    viewer --> pacs
 ```
 
 > **Ecosystem reference**:
-> [common_system](https://github.com/kcenon/common_system) — Tier 0: IMonitor interface and Result&lt;T&gt; pattern
-> [thread_system](https://github.com/kcenon/thread_system) — Tier 1: Thread pool for async metric collection
-> [logger_system](https://github.com/kcenon/logger_system) — Tier 2: Logging integration (optional)
-> [network_system](https://github.com/kcenon/network_system) — Tier 4: HTTP transport for exporters (optional)
+> - [common_system](https://github.com/kcenon/common_system) — Tier 0: `IMonitor` interface and `Result<T>` pattern (required dependency)
+> - [thread_system](https://github.com/kcenon/thread_system) — Tier 1: Thread pool for async metric collection (required dependency)
+> - [logger_system](https://github.com/kcenon/logger_system) — Tier 2: Logging integration (optional dependency)
+> - [network_system](https://github.com/kcenon/network_system) — Tier 4: HTTP transport for exporters (optional dependency)
+> - Optional consumers: [database_system](https://github.com/kcenon/database_system), [messaging_system](https://github.com/kcenon/messaging_system), [pacs_system](https://github.com/kcenon/pacs_system), [pacs_bridge](https://github.com/kcenon/pacs_bridge), [dicom_viewer](https://github.com/kcenon/dicom_viewer)
+> - Full ecosystem documentation: [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md) | [kcenon Ecosystem Overview](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md)
 
 This monitoring system integrates seamlessly with other KCENON systems:
 

@@ -7,6 +7,8 @@
 
 # Monitoring System
 
+**Status: active** | **최신 공개 릴리스:** [v0.1.0](https://github.com/kcenon/monitoring_system/releases/tag/v0.1.0) (`1.0.0` 버전 준비 중, 미태그)
+
 > **Language:** [English](README.md) | **한국어**
 
 고성능 애플리케이션을 위한 포괄적인 모니터링, 분산 추적 및 신뢰성 기능을 제공하는 현대적인 C++20 관측성 플랫폼입니다.
@@ -254,23 +256,80 @@ auto collector = factory.create("system", config);
 
 ## 생태계 통합
 
-### 의존성 계층
+### 생태계 의존성 맵
 
-```
-common_system    (Tier 0) [필수] -- IMonitor, ILogger, Result<T>
-thread_system    (Tier 1) [필수] -- 스레드 풀, 비동기 연산
-logger_system    (Tier 2) [선택] -- 런타임 DI를 통한 로깅
-network_system   (Tier 4) [선택] -- 내보내기 HTTP 전송
+실선 화살표 = 필수 생태계 의존성; 점선 화살표 = 선택적 또는 통합 모드 의존성.
+
+```mermaid
+graph TD
+    common["Tier 0: common_system"]
+    thread["Tier 1: thread_system"]
+    container["Tier 1: container_system"]
+    logger["Tier 2: logger_system"]
+    monitoring["Tier 3: monitoring_system"]
+    database["Tier 3: database_system"]
+    network["Tier 4: network_system (Zero-Asio)"]
+    messaging["Tier 5: messaging_system (experimental)"]
+    file_trans["Tier 5: file_trans_system"]
+    pacs["Tier 5: pacs_system"]
+    bridge["Tier 6: pacs_bridge"]
+    viewer["Tier 6: dicom_viewer"]
+
+    thread --> common
+    container --> common
+    logger --> common
+    logger -.-> thread
+    monitoring --> common
+    monitoring --> thread
+    monitoring -.-> logger
+    monitoring -.-> network
+    database --> common
+    database -.-> thread
+    database -.-> container
+    database -.-> logger
+    database -.-> monitoring
+    network --> common
+    network --> thread
+    messaging --> common
+    messaging --> thread
+    messaging --> container
+    messaging -.-> network
+    messaging -.-> logger
+    messaging -.-> monitoring
+    messaging -.-> database
+    file_trans --> common
+    file_trans --> thread
+    file_trans --> container
+    file_trans --> network
+    file_trans -.-> logger
+    pacs --> common
+    pacs --> thread
+    pacs --> container
+    pacs --> logger
+    pacs --> network
+    pacs -.-> database
+    pacs -.-> monitoring
+    bridge -.-> pacs
+    bridge -.-> messaging
+    bridge -.-> network
+    viewer --> pacs
 ```
 
 ### 통합 프로젝트
 
-| 프로젝트 | monitoring_system 역할 |
-|----------|----------------------|
-| [common_system](https://github.com/kcenon/common_system) | 필수 의존성 |
-| [thread_system](https://github.com/kcenon/thread_system) | 필수 의존성 |
-| [database_system](https://github.com/kcenon/database_system) | 메트릭 수집 |
-| [network_system](https://github.com/kcenon/network_system) | 내보내기 전송 |
+| 프로젝트 | 관계 | 역할 |
+|----------|------|------|
+| [common_system](https://github.com/kcenon/common_system) | 필수 의존성 | `IMonitor`, 이벤트 버스, `Result<T>` |
+| [thread_system](https://github.com/kcenon/thread_system) | 필수 의존성 | 비동기 메트릭 수집용 스레드 풀 |
+| [logger_system](https://github.com/kcenon/logger_system) | 선택적 의존성 | 구조화 로깅 통합 (`MONITORING_WITH_LOGGER_SYSTEM`) |
+| [network_system](https://github.com/kcenon/network_system) | 선택적 의존성 | 내보내기 HTTP 전송 (`MONITORING_WITH_NETWORK_SYSTEM`) |
+| [database_system](https://github.com/kcenon/database_system) | 선택적 소비자 | 쿼리 지연, 커넥션 풀 및 헬스 메트릭 |
+| [messaging_system](https://github.com/kcenon/messaging_system) | 선택적 소비자 | 브로커 처리량, 큐 깊이 및 전송 추적 |
+| [pacs_system](https://github.com/kcenon/pacs_system) | 선택적 소비자 | DICOM 작업 메트릭, 추적 및 상태 확인 |
+| [pacs_bridge](https://github.com/kcenon/pacs_bridge) | 선택적 소비자 | HL7/FHIR 게이트웨이 메트릭 및 상태 모니터링 |
+| [dicom_viewer](https://github.com/kcenon/dicom_viewer) | 선택적 소비자 | 관측성 메트릭 및 추적 (`pacs_system` 경유) |
+
+📖 **[생태계 통합 문서 →](docs/ECOSYSTEM.md)** | **[kcenon 생태계 개요 →](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md)**
 
 ### 플랫폼 지원
 
