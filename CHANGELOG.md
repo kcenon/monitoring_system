@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-04-16
+### Added
+
+- Enforce metric cardinality cap across single and batch metric storage paths and add diagnostic soak CI workflow with blocking scheduled mode ([#729](https://github.com/kcenon/monitoring_system/pull/729), [#732](https://github.com/kcenon/monitoring_system/pull/732), [#733](https://github.com/kcenon/monitoring_system/pull/733)).
+- Adopt shared interleaved A/B performance regression CI workflow ([#728](https://github.com/kcenon/monitoring_system/pull/728)).
+
+### Changed
+
+- Migrate `network_system` transports to v1.0.0 facades and macOS CI runner to `macos-15` ([#727](https://github.com/kcenon/monitoring_system/pull/727)).
+- Synchronize ecosystem integration documentation and 14-repository dependency graph ([#735](https://github.com/kcenon/monitoring_system/pull/735)).
+- Remove dead duplicate `src/utils/metric_storage.h` ([#734](https://github.com/kcenon/monitoring_system/pull/734)).
+- Align README CMake options, tags, target names, and static-analysis statements ([#709](https://github.com/kcenon/monitoring_system/issues/709), [#731](https://github.com/kcenon/monitoring_system/pull/731)).
+
+## [1.0.0] - 2026-04-16 (staged, untagged)
 
 ### Added
 
@@ -60,5 +72,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - vcpkg manifest with optional features (grpc, logging)
 - Cross-platform support (Linux, macOS, Windows)
 
-[Unreleased]: https://github.com/kcenon/monitoring_system/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/kcenon/monitoring_system/compare/v0.1.0...v1.0.0
+[Unreleased]: https://github.com/kcenon/monitoring_system/compare/v0.1.0...HEAD
