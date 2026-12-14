@@ -243,17 +243,33 @@ public:
     common::VoidResult store_metric(const std::string& name, double value,
                             metric_type type = metric_type::gauge) {
         auto metadata = create_metric_metadata(name, type);
+
+        // Enforce cardinality cap before writing into the ring buffer so
+        // high-cardinality storms cannot grow hash_to_name_ unboundedly or
+        // evict known metrics from the ring buffer.
+        {
+            std::shared_lock<std::shared_mutex> rlock(mutex_);
+            if (hash_to_name_.find(metadata.name_hash) == hash_to_name_.end()) {
+                rlock.unlock();
+                std::unique_lock<std::shared_mutex> wlock(mutex_);
+                if (hash_to_name_.find(metadata.name_hash) == hash_to_name_.end()) {
+                    if (hash_to_name_.size() >= config_.max_metrics) {
+                        stats_.total_metrics_dropped.fetch_add(1, std::memory_order_relaxed);
+                        return common::VoidResult::err(
+                            error_info(monitoring_error_code::storage_full,
+                                       "Metric cardinality limit reached: " + name,
+                                       "monitoring_system").to_common_error());
+                    }
+                    hash_to_name_[metadata.name_hash] = name;
+                }
+            }
+        }
+
         compact_metric_value metric(metadata, value);
 
         auto result = incoming_buffer_->write(std::move(metric));
         if (result.is_ok()) {
             stats_.total_metrics_stored.fetch_add(1, std::memory_order_relaxed);
-
-            // Store name mapping
-            std::unique_lock<std::shared_mutex> lock(mutex_);
-            if (hash_to_name_.find(metadata.name_hash) == hash_to_name_.end()) {
-                hash_to_name_[metadata.name_hash] = name;
-            }
         } else {
             stats_.total_metrics_dropped.fetch_add(1, std::memory_order_relaxed);
         }
@@ -271,6 +287,18 @@ public:
         size_t stored = 0;
 
         for (const auto& metric : batch.metrics) {
+            // Enforce cardinality cap on the batch path too: only accept metrics
+            // whose name_hash is already registered in hash_to_name_. Unregistered
+            // hashes cannot be materialized during flush() and would otherwise
+            // evict known metrics from the ring buffer and inflate stored counts.
+            {
+                std::shared_lock<std::shared_mutex> rlock(mutex_);
+                if (hash_to_name_.find(metric.metadata.name_hash) == hash_to_name_.end()) {
+                    stats_.total_metrics_dropped.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
+            }
+
             compact_metric_value copy = metric;
             auto result = incoming_buffer_->write(std::move(copy));
             if (result.is_ok()) {

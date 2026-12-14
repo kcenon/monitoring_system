@@ -17,7 +17,7 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     return()
 endif()
 
-set(MONITORING_FUZZER_FLAGS -fsanitize=fuzzer,address -g -O1)
+set(MONITORING_FUZZER_FLAGS -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -g -O1)
 
 # Each fuzz target is header-only against the parsing surface it exercises, so
 # it does not need to link the full monitoring_system static library. It only
