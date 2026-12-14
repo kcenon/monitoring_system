@@ -7,16 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-04-16
+## [1.0.0] - 2026-12-15
 
 ### Added
 
+- Enforce metric cardinality cap across single and batch metric storage paths and add diagnostic soak CI workflow with blocking scheduled mode ([#729](https://github.com/kcenon/monitoring_system/pull/729), [#732](https://github.com/kcenon/monitoring_system/pull/732), [#733](https://github.com/kcenon/monitoring_system/pull/733)).
+- Adopt shared interleaved A/B performance regression CI workflow ([#728](https://github.com/kcenon/monitoring_system/pull/728)).
 - Result-based static factory methods (`create()`) for `ring_buffer`, `metric_storage`, `time_series_buffer`, and `performance_monitor_adapter` to eliminate `throw` in public API construction paths ([#667](https://github.com/kcenon/monitoring_system/issues/667))
 - Add reusable GitHub Actions workflow for automated vcpkg registry synchronization ([#607](https://github.com/kcenon/monitoring_system/issues/607))
+- Define in-tree `monitoring_system::monitoring_system` CMake `ALIAS` target so `FetchContent` and `find_package` consumers link identically ([#698](https://github.com/kcenon/monitoring_system/issues/698)).
 
 ### Changed
 
-- Bump version to 1.0.0 — public API freeze ([#667](https://github.com/kcenon/monitoring_system/issues/667))
+- Bump version to 1.0.0 — public API freeze ([#667](https://github.com/kcenon/monitoring_system/issues/667), [#698](https://github.com/kcenon/monitoring_system/issues/698))
+- Migrate `network_system` transports to v1.0.0 facades and macOS CI runner to `macos-15` ([#727](https://github.com/kcenon/monitoring_system/pull/727)).
+- Synchronize ecosystem integration documentation and 14-repository dependency graph ([#735](https://github.com/kcenon/monitoring_system/pull/735)).
+- Remove dead duplicate `src/utils/metric_storage.h` ([#734](https://github.com/kcenon/monitoring_system/pull/734)).
+- Align `README.md` / `README.kr.md` Quick Start APIs, CMake options, tags, target names, and static-analysis statements, pin `aquasecurity/trivy-action` to full commit SHA (`v0.36.0`), and migrate `soak-config.json` to `schema_version: 1` ([#698](https://github.com/kcenon/monitoring_system/issues/698), [#709](https://github.com/kcenon/monitoring_system/issues/709), [#731](https://github.com/kcenon/monitoring_system/pull/731)).
 - CMake export target `monitoring_system::monitoring_system` is now the stable public target name
 - `make_monitor_adapter()` now returns `Result<shared_ptr<IMonitor>>` instead of `shared_ptr<IMonitor>` (breaking change from v0.x)
 - Consolidate 8 bidirectional adapter files into 3 umbrella headers with backward-compatible includes ([#599](https://github.com/kcenon/monitoring_system/issues/599))
