@@ -29,8 +29,8 @@ category: "PROJ"
 
 | ID | Name | Manufacturer | Version | Provenance Rule | License | Usage | Safety Class | Known Anomalies |
 |----|------|-------------|---------|-----------------|---------|-------|-------------|-----------------|
-| INT-001 | [common_system](https://github.com/kcenon/common_system) | kcenon | 0.2.0 | Resolve via the vcpkg baseline `c4af3593e1f1aa9e14a560a09e45ea2cb0dfd74d`; source builds must record the exact git tag or commit SHA in the release SBOM | BSD-3-Clause | Result&lt;T&gt; pattern, error handling primitives | B | None |
-| INT-002 | [thread_system](https://github.com/kcenon/thread_system) | kcenon | 0.3.0 | Resolve via the vcpkg baseline `c4af3593e1f1aa9e14a560a09e45ea2cb0dfd74d`; source builds must record the exact git tag or commit SHA in the release SBOM | BSD-3-Clause | Thread pool, async task scheduling for metric collection | B | None |
+| INT-001 | [common_system](https://github.com/kcenon/common_system) | kcenon | 0.2.0 | Resolve via the vcpkg baseline `c4af3593e1f1aa9e14a560a09e45ea2cb0dfd74d`; source builds must record the exact git tag or commit SHA in the release SBOM | Apache-2.0 WITH LLVM-exception | Result&lt;T&gt; pattern, error handling primitives | B | None |
+| INT-002 | [thread_system](https://github.com/kcenon/thread_system) | kcenon | 0.3.0 | Resolve via the vcpkg baseline `c4af3593e1f1aa9e14a560a09e45ea2cb0dfd74d`; source builds must record the exact git tag or commit SHA in the release SBOM | Apache-2.0 WITH LLVM-exception | Thread pool, async task scheduling for metric collection | B | None |
 
 ---
 
@@ -57,13 +57,13 @@ category: "PROJ"
 
 | ID | Name | Manufacturer | Version | Provenance Rule | License | Usage | Safety Class | Known Anomalies |
 |----|------|-------------|---------|-----------------|---------|-------|-------------|-----------------|
-| INT-003 | [logger_system](https://github.com/kcenon/logger_system) | kcenon | 0.1.0 | Use overlay/vcpkg port version `0.1.0` when the `logging` feature is enabled; source builds must record the exact git tag or commit SHA in the release SBOM | BSD-3-Clause | Audit logging integration (optional) | A | None |
+| INT-003 | [logger_system](https://github.com/kcenon/logger_system) | kcenon | 0.1.0 | Use overlay/vcpkg port version `0.1.0` when the `logging` feature is enabled; source builds must record the exact git tag or commit SHA in the release SBOM | Apache-2.0 WITH LLVM-exception | Audit logging integration (optional) | A | None |
 
 ### Network Export Path (`MONITORING_WITH_NETWORK_SYSTEM`)
 
 | ID | Name | Manufacturer | Version | Provenance Rule | License | Usage | Safety Class | Known Anomalies |
 |----|------|-------------|---------|-----------------|---------|-------|-------------|-----------------|
-| INT-004 | [network_system](https://github.com/kcenon/network_system) | kcenon | Source-defined | This path is activated only by the CMake option `MONITORING_WITH_NETWORK_SYSTEM`; release SBOMs must record the exact git tag or commit SHA because the root vcpkg manifest does not pin a package version | BSD-3-Clause | Network transport for distributed monitoring exporters (optional) | B | None |
+| INT-004 | [network_system](https://github.com/kcenon/network_system) | kcenon | Source-defined | This path is activated only by the CMake option `MONITORING_WITH_NETWORK_SYSTEM`; release SBOMs must record the exact git tag or commit SHA because the root vcpkg manifest does not pin a package version | Apache-2.0 WITH LLVM-exception | Network transport for distributed monitoring exporters (optional) | B | None |
 
 ---
 
@@ -161,7 +161,8 @@ When updating any SOUP dependency:
 | License | Count | Copyleft | Obligation |
 |---------|-------|----------|------------|
 | Apache-2.0 | 1 | No | Include license + NOTICE file |
-| BSD-3-Clause | 4 | No | Include copyright + no-endorsement clause |
+| Apache-2.0 WITH LLVM-exception | 4 | No | Include license + NOTICE + copyright notice (LLVM exception) |
+| BSD-3-Clause | 2 | No | Include copyright + no-endorsement clause |
 | MIT | 0-1 | No | Include copyright notice when the network export path pulls in MIT-licensed transitive components |
 
 > **GPL contamination**: None detected. All documented dependencies are permissively licensed.

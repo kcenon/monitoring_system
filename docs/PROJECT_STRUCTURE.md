@@ -277,7 +277,7 @@ monitoring_system/
 ├── .clang-format                # Code formatting rules
 ├── .clang-tidy                  # Static analysis rules
 ├── .gitignore                   # Git ignore patterns
-├── LICENSE                      # BSD 3-Clause license
+├── LICENSE                      # Apache-2.0 WITH LLVM-exception license
 ├── README.md                    # Main documentation
 └── README.kr.md                 # Korean documentation
 ```
