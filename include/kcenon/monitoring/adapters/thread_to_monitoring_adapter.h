@@ -9,7 +9,7 @@
 #ifndef KCENON_MONITORING_ADAPTERS_THREAD_TO_MONITORING_ADAPTER_H
 #define KCENON_MONITORING_ADAPTERS_THREAD_TO_MONITORING_ADAPTER_H
 
-// BSD 3-Clause License
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Copyright (c) 2025, 🍀☀🌕🌥 🌊
 // See the LICENSE file in the project root for full license information.
 
