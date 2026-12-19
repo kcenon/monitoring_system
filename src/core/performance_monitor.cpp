@@ -652,7 +652,8 @@ std::vector<performance_metrics> performance_profiler::get_all_metrics() const {
 
     std::vector<std::pair<std::string, std::shared_ptr<profile_data>>> snapshot;
     snapshot.reserve(total_profiles_.load(std::memory_order_relaxed));
-    for (const auto& shard : shards_) {
+    for (std::size_t s = 0; s < kProfileShards; ++s) {
+        const auto& shard = shards_[s];
         std::shared_lock<std::shared_mutex> lock(shard.mutex);
         for (const auto& [name, profile] : shard.profiles) {
             if (profile) {
@@ -746,7 +747,8 @@ void performance_profiler::clear_all_samples() {
         }
     }
 
-    for (auto& shard : shards_) {
+    for (std::size_t s = 0; s < kProfileShards; ++s) {
+        auto& shard = shards_[s];
         std::unique_lock<std::shared_mutex> lock(shard.mutex);
         for (auto& [name, profile] : shard.profiles) {
             std::lock_guard<std::mutex> data_lock(profile->mutex);

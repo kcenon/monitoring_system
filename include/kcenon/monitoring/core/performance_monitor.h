@@ -166,6 +166,11 @@ struct system_metrics {
  *   - Uses per-profile std::mutex for sample data protection
  *   - Uses std::atomic for counters and flags
  */
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4324) // structure was padded due to alignment specifier
+#endif
+
 class performance_profiler {
 private:
     struct profile_data {
@@ -186,7 +191,8 @@ private:
     };
 
     static constexpr std::size_t kProfileShards = 32;
-    std::array<profile_shard, kProfileShards> shards_;
+    // Heap-allocate aligned shards to keep alignas(64) from propagating onto outer classes on MSVC (/WX C4324).
+    std::unique_ptr<profile_shard[]> shards_{std::make_unique<profile_shard[]>(kProfileShards)};
     std::atomic<std::size_t> total_profiles_{0};
     std::atomic<bool> enabled_{true};
     std::atomic<std::size_t> max_samples_per_operation_{10000};
@@ -782,6 +788,10 @@ public:
         return common::ok(std::make_pair(result1.value(), result2.value()));
     }
 };
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 // Platform-specific system metrics collection functions
 #if defined(__linux__)
