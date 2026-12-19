@@ -4,8 +4,10 @@
 
 #include <gtest/gtest.h>
 #include "kcenon/monitoring/utils/metric_types.h"
-#include <thread>
+#include <atomic>
 #include <cmath>
+#include <thread>
+#include <vector>
 
 using namespace kcenon::monitoring;
 
@@ -279,6 +281,51 @@ TEST_F(TimerMetricsTest, ConcurrentEnsureSortedConstAccess) {
     for (int t = 0; t < num_threads; ++t) {
         EXPECT_NEAR(p50_results[t], 256.5, 1.0);
         EXPECT_NEAR(p99_results[t], 506.9, 1.0);
+    }
+}
+
+TEST_F(TimerMetricsTest, ConcurrentStddevAndPercentileConstAccess) {
+    timer_data timer(512);
+    for (int i = 512; i >= 1; --i) {
+        timer.record(static_cast<double>(i));
+    }
+
+    const timer_data& const_timer = timer;
+    constexpr int num_threads = 8;
+    std::atomic<int> ready{0};
+    std::atomic<bool> go{false};
+    std::vector<double> stddev_results(num_threads, 0.0);
+    std::vector<double> p50_results(num_threads, 0.0);
+    std::vector<std::thread> readers;
+
+    for (int t = 0; t < num_threads; ++t) {
+        readers.emplace_back([&, t]() {
+            ready.fetch_add(1, std::memory_order_release);
+            while (!go.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            if ((t % 2) == 0) {
+                stddev_results[t] = const_timer.stddev();
+                p50_results[t] = const_timer.median();
+            } else {
+                p50_results[t] = const_timer.median();
+                stddev_results[t] = const_timer.stddev();
+            }
+        });
+    }
+
+    while (ready.load(std::memory_order_acquire) < num_threads) {
+        std::this_thread::yield();
+    }
+    go.store(true, std::memory_order_release);
+
+    for (auto& r : readers) {
+        r.join();
+    }
+
+    for (int t = 0; t < num_threads; ++t) {
+        EXPECT_GT(stddev_results[t], 140.0);
+        EXPECT_NEAR(p50_results[t], 256.5, 1.0);
     }
 }
 

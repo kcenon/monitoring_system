@@ -570,6 +570,8 @@ struct timer_data {
      */
     double stddev() const {
         if (samples.size() < 2) return 0.0;
+        // Synchronize with concurrent const percentile queries that lazy-sort `samples`.
+        ensure_sorted();
 
         double avg = mean();
         double variance = 0.0;
