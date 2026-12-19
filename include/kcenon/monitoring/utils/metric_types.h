@@ -37,9 +37,11 @@
 #include <vector>
 #include <cstdint>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
+#include <mutex>
+#include <random>
 
 namespace kcenon { namespace monitoring {
 
@@ -359,13 +361,14 @@ struct summary_data {
 struct timer_data {
     static constexpr size_t DEFAULT_RESERVOIR_SIZE = 1024;
 
-    std::vector<double> samples;
+    mutable std::vector<double> samples;
     size_t max_samples;
     uint64_t total_count = 0;
     double sum = 0.0;
     double min_value = (std::numeric_limits<double>::max)();
     double max_value = (std::numeric_limits<double>::lowest)();
-    mutable bool sorted = false;
+    mutable std::atomic<bool> sorted{false};
+    mutable std::mutex sort_mutex_;
 
     /**
      * @brief Construct timer with default reservoir size
@@ -382,6 +385,62 @@ struct timer_data {
         samples.reserve(max_samples);
     }
 
+    timer_data(const timer_data& other) {
+        std::lock_guard<std::mutex> lock(other.sort_mutex_);
+        samples = other.samples;
+        max_samples = other.max_samples;
+        total_count = other.total_count;
+        sum = other.sum;
+        min_value = other.min_value;
+        max_value = other.max_value;
+        sorted.store(other.sorted.load(std::memory_order_acquire), std::memory_order_relaxed);
+    }
+
+    timer_data& operator=(const timer_data& other) {
+        if (this != &other) {
+            std::scoped_lock lock(sort_mutex_, other.sort_mutex_);
+            samples = other.samples;
+            max_samples = other.max_samples;
+            total_count = other.total_count;
+            sum = other.sum;
+            min_value = other.min_value;
+            max_value = other.max_value;
+            sorted.store(other.sorted.load(std::memory_order_acquire), std::memory_order_relaxed);
+        }
+        return *this;
+    }
+
+    timer_data(timer_data&& other) noexcept {
+        std::lock_guard<std::mutex> lock(other.sort_mutex_);
+        samples = std::move(other.samples);
+        max_samples = other.max_samples;
+        total_count = other.total_count;
+        sum = other.sum;
+        min_value = other.min_value;
+        max_value = other.max_value;
+        sorted.store(other.sorted.load(std::memory_order_acquire), std::memory_order_relaxed);
+        other.total_count = 0;
+        other.sum = 0.0;
+        other.sorted.store(false, std::memory_order_relaxed);
+    }
+
+    timer_data& operator=(timer_data&& other) noexcept {
+        if (this != &other) {
+            std::scoped_lock lock(sort_mutex_, other.sort_mutex_);
+            samples = std::move(other.samples);
+            max_samples = other.max_samples;
+            total_count = other.total_count;
+            sum = other.sum;
+            min_value = other.min_value;
+            max_value = other.max_value;
+            sorted.store(other.sorted.load(std::memory_order_acquire), std::memory_order_relaxed);
+            other.total_count = 0;
+            other.sum = 0.0;
+            other.sorted.store(false, std::memory_order_relaxed);
+        }
+        return *this;
+    }
+
     /**
      * @brief Record a duration sample (in milliseconds)
      */
@@ -390,13 +449,19 @@ struct timer_data {
         sum += duration_ms;
         min_value = (std::min)(min_value, duration_ms);
         max_value = (std::max)(max_value, duration_ms);
-        sorted = false;
+        if (sorted.load(std::memory_order_relaxed)) {
+            sorted.store(false, std::memory_order_relaxed);
+        }
+
+        if (max_samples == 0) {
+            return;
+        }
 
         if (samples.size() < max_samples) {
             samples.push_back(duration_ms);
         } else {
-            // Reservoir sampling for memory efficiency
-            size_t idx = static_cast<size_t>(rand()) % total_count;
+            // Lock-free thread-local 64-bit PRNG for reservoir sampling
+            size_t idx = static_cast<size_t>(next_reservoir_random() % total_count);
             if (idx < max_samples) {
                 samples[idx] = duration_ms;
             }
@@ -520,13 +585,14 @@ struct timer_data {
      * @brief Reset all data
      */
     void reset() {
+        std::lock_guard<std::mutex> lock(sort_mutex_);
         samples.clear();
         samples.reserve(max_samples);
         total_count = 0;
         sum = 0.0;
         min_value = (std::numeric_limits<double>::max)();
         max_value = (std::numeric_limits<double>::lowest)();
-        sorted = false;
+        sorted.store(false, std::memory_order_release);
     }
 
     /**
@@ -561,11 +627,32 @@ struct timer_data {
     }
 
 private:
+    static uint64_t next_reservoir_random() noexcept {
+        static thread_local uint64_t state = []() {
+            std::random_device rd;
+            uint64_t seed = (static_cast<uint64_t>(rd()) << 32) ^ static_cast<uint64_t>(rd());
+            return seed != 0 ? seed : 0x9e3779b97f4a7c15ULL;
+        }();
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        return state * 0x2545F4914F6CDD1DULL;
+    }
+
     void ensure_sorted() const {
-        if (!sorted && !samples.empty()) {
-            auto& mutable_samples = const_cast<std::vector<double>&>(samples);
-            std::sort(mutable_samples.begin(), mutable_samples.end());
-            const_cast<bool&>(sorted) = true;
+        if (sorted.load(std::memory_order_acquire)) [[likely]] {
+            return;
+        }
+        sort_samples_locked();
+    }
+
+    void sort_samples_locked() const {
+        std::lock_guard<std::mutex> lock(sort_mutex_);
+        if (!sorted.load(std::memory_order_relaxed)) {
+            if (!samples.empty()) {
+                std::sort(samples.begin(), samples.end());
+            }
+            sorted.store(true, std::memory_order_release);
         }
     }
 };

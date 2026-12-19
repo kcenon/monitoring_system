@@ -98,6 +98,16 @@ public:
     bool record(const metric_sample& sample);
 
     /**
+     * @brief Record a metric sample by move (lock-free)
+     *
+     * @param sample Metric sample to move into buffer
+     * @return true if recorded, false if buffer is full (caller should flush)
+     *
+     * @thread_safety Thread-safe (single-threaded access guaranteed by TLS)
+     */
+    bool record(metric_sample&& sample);
+
+    /**
      * @brief Record a metric sample with automatic flush on overflow
      *
      * @param sample Metric sample to record
@@ -107,6 +117,16 @@ public:
      * @note Automatically flushes and retries if buffer is full
      */
     bool record_auto_flush(const metric_sample& sample);
+
+    /**
+     * @brief Record a metric sample by move with automatic flush on overflow
+     *
+     * @param sample Metric sample to move into buffer
+     * @return true if recorded successfully (with or without flush)
+     *
+     * @thread_safety Thread-safe (single-threaded access guaranteed by TLS)
+     */
+    bool record_auto_flush(metric_sample&& sample);
 
     /**
      * @brief Flush buffered samples to central collector
@@ -141,7 +161,14 @@ public:
      * @param collector Central collector to receive flushed samples
      */
     void set_collector(std::shared_ptr<central_collector> collector) {
-        collector_ = collector;
+        collector_ = std::move(collector);
+    }
+
+    /**
+     * @brief Discard any buffered samples without flushing to collector
+     */
+    void clear() noexcept {
+        write_index_ = 0;
     }
 
     /**

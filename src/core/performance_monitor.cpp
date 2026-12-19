@@ -8,9 +8,12 @@
  */
 
 #include <kcenon/monitoring/core/performance_monitor.h>
+#include <kcenon/monitoring/core/central_collector.h>
+#include <kcenon/monitoring/core/thread_local_buffer.h>
 #include <kcenon/monitoring/utils/hot_path_helper.h>
 #include <kcenon/monitoring/utils/statistics.h>
 #include <shared_mutex>
+#include <array>
 #include <deque>
 #include <limits>
 
@@ -40,56 +43,268 @@
 
 namespace kcenon { namespace monitoring {
 
+namespace {
+
+std::uint64_t next_profiler_id() noexcept {
+    static std::atomic<std::uint64_t> counter{1};
+    return counter.fetch_add(1, std::memory_order_relaxed);
+}
+
+struct tls_buffer_entry {
+    std::uint64_t profiler_id{0};
+    std::shared_ptr<std::atomic<bool>> alive;
+    std::unique_ptr<thread_local_buffer> buffer;
+};
+
+struct tls_buffer_cache {
+    std::vector<tls_buffer_entry> entries;
+    std::uint64_t last_id{0};
+    thread_local_buffer* last_buffer{nullptr};
+
+    ~tls_buffer_cache() {
+        last_id = 0;
+        last_buffer = nullptr;
+        for (auto& entry : entries) {
+            if (entry.buffer && entry.alive &&
+                !entry.alive->load(std::memory_order_acquire)) {
+                entry.buffer->set_collector(nullptr);
+            }
+        }
+        entries.clear();
+    }
+};
+
+tls_buffer_cache& thread_buffer_cache() {
+    static thread_local tls_buffer_cache cache;
+    return cache;
+}
+
+void merge_profile_into_metrics(performance_metrics& metrics,
+                                const performance_profile& prof,
+                                bool has_existing) {
+    if (prof.total_calls == 0) {
+        return;
+    }
+    const auto prof_total = std::chrono::nanoseconds(prof.total_duration_ns);
+    const auto prof_min = std::chrono::nanoseconds(prof.min_duration_ns);
+    const auto prof_max = std::chrono::nanoseconds(prof.max_duration_ns);
+    const auto prof_avg = std::chrono::nanoseconds(prof.avg_duration_ns);
+
+    if (!has_existing) {
+        metrics.call_count = prof.total_calls;
+        metrics.error_count = prof.error_count;
+        metrics.total_duration = prof_total;
+        metrics.min_duration = prof_min;
+        metrics.max_duration = prof_max;
+        metrics.mean_duration = prof_avg;
+        metrics.median_duration = prof_avg;
+        metrics.p95_duration = prof_max;
+        metrics.p99_duration = prof_max;
+    } else {
+        metrics.call_count += prof.total_calls;
+        metrics.error_count += prof.error_count;
+        metrics.total_duration += prof_total;
+        metrics.min_duration = (std::min)(metrics.min_duration, prof_min);
+        metrics.max_duration = (std::max)(metrics.max_duration, prof_max);
+        if (metrics.call_count > 0) {
+            metrics.mean_duration =
+                metrics.total_duration /
+                static_cast<std::chrono::nanoseconds::rep>(metrics.call_count);
+        }
+    }
+}
+
+}  // namespace
+
+performance_profiler::performance_profiler()
+    : profiler_id_(next_profiler_id())
+    , alive_(std::make_shared<std::atomic<bool>>(true)) {
+}
+
+performance_profiler::~performance_profiler() {
+    if (alive_) {
+        alive_->store(false, std::memory_order_release);
+    }
+}
+
+std::shared_ptr<central_collector> performance_profiler::ensure_lock_free_collector() {
+    std::call_once(collector_init_once_, [this]() {
+        lock_free_collector_ = std::make_shared<central_collector>(max_profiles_);
+        has_lock_free_collector_.store(true, std::memory_order_release);
+    });
+    return lock_free_collector_;
+}
+
+thread_local_buffer& performance_profiler::get_thread_local_buffer(
+    const std::shared_ptr<central_collector>& collector) const {
+    auto& cache = thread_buffer_cache();
+    if (cache.last_id == profiler_id_ && cache.last_buffer != nullptr) {
+        return *cache.last_buffer;
+    }
+
+    // Prune entries belonging to destroyed profilers before lookup/insert
+    for (auto it = cache.entries.begin(); it != cache.entries.end();) {
+        if (it->alive && !it->alive->load(std::memory_order_acquire)) {
+            if (it->buffer) {
+                it->buffer->set_collector(nullptr);
+            }
+            if (cache.last_id == it->profiler_id) {
+                cache.last_id = 0;
+                cache.last_buffer = nullptr;
+            }
+            it = cache.entries.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    for (auto& entry : cache.entries) {
+        if (entry.profiler_id == profiler_id_) {
+            cache.last_id = profiler_id_;
+            cache.last_buffer = entry.buffer.get();
+            return *entry.buffer;
+        }
+    }
+
+    auto buf = std::make_unique<thread_local_buffer>(
+        thread_local_buffer::DEFAULT_CAPACITY, collector);
+    thread_local_buffer* raw = buf.get();
+    cache.entries.push_back(tls_buffer_entry{profiler_id_, alive_, std::move(buf)});
+    cache.last_id = profiler_id_;
+    cache.last_buffer = raw;
+    return *raw;
+}
+
+void performance_profiler::flush_current_thread_buffer() const {
+    auto& cache = thread_buffer_cache();
+    for (auto& entry : cache.entries) {
+        if (entry.profiler_id == profiler_id_ && entry.buffer) {
+            entry.buffer->flush();
+            return;
+        }
+    }
+}
+
+void performance_profiler::clear_current_thread_buffer() const {
+    auto& cache = thread_buffer_cache();
+    for (auto& entry : cache.entries) {
+        if (entry.profiler_id == profiler_id_ && entry.buffer) {
+            entry.buffer->clear();
+            return;
+        }
+    }
+}
+
+void performance_profiler::set_lock_free_mode(bool enable) {
+    if (enable) {
+        (void)ensure_lock_free_collector();
+    } else if (has_lock_free_collector_.load(std::memory_order_acquire)) {
+        flush_current_thread_buffer();
+    }
+    use_lock_free_path_.store(enable, std::memory_order_release);
+}
+
+void performance_profiler::evict_lru_across_shards(std::size_t held_shard_idx) {
+    // Caller holds shards_[held_shard_idx].mutex uniquely.
+    std::size_t best_shard = held_shard_idx;
+    std::string best_key;
+    auto oldest_time = (std::numeric_limits<std::chrono::steady_clock::rep>::max)();
+
+    {
+        auto& shard = shards_[held_shard_idx];
+        for (const auto& [k, p] : shard.profiles) {
+            if (p) {
+                const auto t = p->last_access_time.load(std::memory_order_relaxed);
+                if (t < oldest_time) {
+                    oldest_time = t;
+                    best_key = k;
+                }
+            }
+        }
+    }
+
+    // Check remaining shards only if held shard is empty
+    if (best_key.empty()) {
+        for (std::size_t s = 0; s < kProfileShards; ++s) {
+            if (s == held_shard_idx) {
+                continue;
+            }
+            std::shared_lock<std::shared_mutex> slock(shards_[s].mutex);
+            for (const auto& [k, p] : shards_[s].profiles) {
+                if (p) {
+                    const auto t = p->last_access_time.load(std::memory_order_relaxed);
+                    if (t < oldest_time) {
+                        oldest_time = t;
+                        best_shard = s;
+                        best_key = k;
+                    }
+                }
+            }
+        }
+    }
+
+    if (best_key.empty()) {
+        return;
+    }
+
+    if (best_shard == held_shard_idx) {
+        if (shards_[held_shard_idx].profiles.erase(best_key) > 0) {
+            total_profiles_.fetch_sub(1, std::memory_order_relaxed);
+        }
+    } else {
+        std::unique_lock<std::shared_mutex> target_lock(shards_[best_shard].mutex);
+        if (shards_[best_shard].profiles.erase(best_key) > 0) {
+            total_profiles_.fetch_sub(1, std::memory_order_relaxed);
+        }
+    }
+}
+
 common::Result<bool> performance_profiler::record_sample(
     const std::string& operation_name,
     std::chrono::nanoseconds duration,
     bool success) {
 
-    if (!enabled_) {
+    if (!enabled_.load(std::memory_order_relaxed)) {
         return common::ok(true);
     }
 
-    profile_data* profile = nullptr;
-
-    // First, try read lock (hot path optimization)
-    {
-        std::shared_lock<std::shared_mutex> read_lock(profiles_mutex_);
-        auto it = profiles_.find(operation_name);
-        if (it != profiles_.end()) {
-            profile = it->second.get();
+    if (use_lock_free_path_.load(std::memory_order_relaxed)) {
+        auto collector = has_lock_free_collector_.load(std::memory_order_acquire)
+            ? lock_free_collector_
+            : ensure_lock_free_collector();
+        if (collector) {
+            auto& tls_buf = get_thread_local_buffer(collector);
+            tls_buf.record_auto_flush(metric_sample(operation_name, duration, success));
+            return common::ok(true);
         }
     }
 
-    // If not found, acquire write lock to create
-    if (!profile) {
-        std::unique_lock<std::shared_mutex> write_lock(profiles_mutex_);
-        // Double-check after acquiring write lock
-        auto& profile_ptr = profiles_[operation_name];
-        if (!profile_ptr) {
-            // Check if we've exceeded the max profiles limit
-            if (profiles_.size() >= max_profiles_) {
-                // Find and evict the least recently used profile
-                auto lru_it = profiles_.end();
-                auto oldest_time = (std::numeric_limits<std::chrono::steady_clock::rep>::max)();
+    auto& shard = shards_[shard_index_for(operation_name)];
+    std::shared_ptr<profile_data> profile;
 
-                for (auto it = profiles_.begin(); it != profiles_.end(); ++it) {
-                    if (it->second) {
-                        auto access_time = it->second->last_access_time.load(std::memory_order_relaxed);
-                        if (access_time < oldest_time) {
-                            oldest_time = access_time;
-                            lru_it = it;
-                        }
-                    }
-                }
-
-                if (lru_it != profiles_.end()) {
-                    profiles_.erase(lru_it);
-                }
-            }
-
-            profile_ptr = std::make_unique<profile_data>();
+    // First, try read lock on the target shard (hot path optimization)
+    {
+        std::shared_lock<std::shared_mutex> read_lock(shard.mutex);
+        auto it = shard.profiles.find(operation_name);
+        if (it != shard.profiles.end()) {
+            profile = it->second;
         }
-        profile = profile_ptr.get();
+    }
+
+    // If not found, acquire write lock on the target shard to create
+    if (!profile) {
+        const std::size_t shard_idx = shard_index_for(operation_name);
+        std::unique_lock<std::shared_mutex> write_lock(shard.mutex);
+        auto& profile_ptr = shard.profiles[operation_name];
+        if (!profile_ptr) {
+            if (max_profiles_ > 0 &&
+                total_profiles_.load(std::memory_order_relaxed) >= max_profiles_) {
+                evict_lru_across_shards(shard_idx);
+            }
+            profile_ptr = std::make_shared<profile_data>();
+            total_profiles_.fetch_add(1, std::memory_order_relaxed);
+        }
+        profile = profile_ptr;
     }
 
     // Update last access time atomically (thread-safe without locks)
@@ -98,24 +313,28 @@ common::Result<bool> performance_profiler::record_sample(
         std::memory_order_relaxed
     );
 
-    // Now use profile (which is guaranteed to be valid)
     // Update counters
     profile->call_count.fetch_add(1, std::memory_order_relaxed);
     if (!success) {
         profile->error_count.fetch_add(1, std::memory_order_relaxed);
     }
 
-    // Record sample
-    std::lock_guard sample_lock(profile->mutex);
-
-    // Limit samples to prevent unbounded growth
-    if (profile->samples.size() >= max_samples_per_operation_) {
-        // Remove oldest sample (simple ring buffer behavior)
-        // Using deque::pop_front() for O(1) performance instead of vector::erase(begin()) which is O(n)
-        profile->samples.pop_front();
+    // Record sample in per-profile ring buffer (shared_ptr keeps profile alive across clear/evict)
+    const std::size_t max_samples = max_samples_per_operation_.load(std::memory_order_relaxed);
+    if (max_samples > 0) {
+        std::lock_guard<std::mutex> sample_lock(profile->mutex);
+        if (profile->samples.size() < max_samples) {
+            profile->samples.push_back(duration);
+        } else {
+            if (profile->samples.size() > max_samples) {
+                profile->samples.resize(max_samples);
+                profile->sample_write_idx %= max_samples;
+            }
+            profile->samples[profile->sample_write_idx] = duration;
+            const std::size_t next_idx = profile->sample_write_idx + 1;
+            profile->sample_write_idx = (next_idx < max_samples) ? next_idx : 0;
+        }
     }
-
-    profile->samples.push_back(duration);
 
     return common::ok(true);
 }
@@ -123,48 +342,74 @@ common::Result<bool> performance_profiler::record_sample(
 common::Result<performance_metrics> performance_profiler::get_metrics(
     const std::string& operation_name) const {
 
-    std::shared_lock<std::shared_mutex> lock(profiles_mutex_);
+    const bool has_lf = has_lock_free_collector_.load(std::memory_order_acquire);
+    if (has_lf) {
+        flush_current_thread_buffer();
+    }
 
-    auto it = profiles_.find(operation_name);
-    if (it == profiles_.end()) {
+    const auto& shard = shards_[shard_index_for(operation_name)];
+    std::shared_ptr<profile_data> profile;
+    {
+        std::shared_lock<std::shared_mutex> lock(shard.mutex);
+        auto it = shard.profiles.find(operation_name);
+        if (it != shard.profiles.end()) {
+            profile = it->second;
+        }
+    }
+
+    common::Result<performance_profile> lf_profile =
+        common::Result<performance_profile>::err(
+            error_info(monitoring_error_code::not_found, "Not found").to_common_error());
+    if (has_lf && lock_free_collector_) {
+        lf_profile = lock_free_collector_->get_profile(operation_name);
+    }
+
+    if (!profile && lf_profile.is_err()) {
         error_info err(monitoring_error_code::not_found,
                       "Operation not found: " + operation_name);
         return common::Result<performance_metrics>::err(err.to_common_error());
     }
 
-    const auto& profile = it->second;
-
-    // Update last access time atomically (for LRU tracking)
-    profile->last_access_time.store(
-        std::chrono::steady_clock::now().time_since_epoch().count(),
-        std::memory_order_relaxed
-    );
-
-    std::lock_guard sample_lock(profile->mutex);
-
     performance_metrics metrics;
     metrics.operation_name = operation_name;
-    metrics.call_count = profile->call_count.load();
-    metrics.error_count = profile->error_count.load();
+    bool has_existing = false;
 
-    if (!profile->samples.empty()) {
-        // Convert deque to vector for statistics computation
-        std::vector<std::chrono::nanoseconds> samples_vec(
-            profile->samples.begin(), profile->samples.end());
+    if (profile) {
+        // Update last access time atomically (for LRU tracking)
+        profile->last_access_time.store(
+            std::chrono::steady_clock::now().time_since_epoch().count(),
+            std::memory_order_relaxed
+        );
 
-        // Use centralized statistics utilities
-        auto computed = stats::compute(samples_vec);
+        std::vector<std::chrono::nanoseconds> samples_copy;
+        std::uint64_t calls = 0;
+        std::uint64_t errors = 0;
+        {
+            std::lock_guard<std::mutex> sample_lock(profile->mutex);
+            calls = profile->call_count.load(std::memory_order_acquire);
+            errors = profile->error_count.load(std::memory_order_relaxed);
+            samples_copy = profile->samples;
+        }
 
-        metrics.min_duration = computed.min;
-        metrics.max_duration = computed.max;
-        metrics.mean_duration = computed.mean;
-        metrics.median_duration = computed.median;
-        metrics.p95_duration = computed.p95;
-        metrics.p99_duration = computed.p99;
-        metrics.total_duration = computed.total;
+        metrics.call_count = calls;
+        metrics.error_count = errors;
 
-        // Use atomic call_count, don't overwrite with samples.size()
-        metrics.call_count = profile->call_count.load(std::memory_order_acquire);
+        if (!samples_copy.empty()) {
+            // Compute statistics outside all locks with in-place sort
+            auto computed = stats::compute_inplace(samples_copy);
+            metrics.min_duration = computed.min;
+            metrics.max_duration = computed.max;
+            metrics.mean_duration = computed.mean;
+            metrics.median_duration = computed.median;
+            metrics.p95_duration = computed.p95;
+            metrics.p99_duration = computed.p99;
+            metrics.total_duration = computed.total;
+            has_existing = true;
+        }
+    }
+
+    if (lf_profile.is_ok()) {
+        merge_profile_into_metrics(metrics, lf_profile.value(), has_existing);
     }
 
     return common::ok(metrics);
@@ -400,28 +645,45 @@ common::Result<bool> performance_monitor::check_thresholds() const {
 
 // performance_profiler additional methods
 std::vector<performance_metrics> performance_profiler::get_all_metrics() const {
-    std::vector<performance_metrics> result;
-    std::shared_lock<std::shared_mutex> lock(profiles_mutex_);
+    const bool has_lf = has_lock_free_collector_.load(std::memory_order_acquire);
+    if (has_lf) {
+        flush_current_thread_buffer();
+    }
 
-    for (const auto& [name, profile] : profiles_) {
-        // Calculate metrics inline to avoid nested locking with get_metrics()
-        // get_metrics() acquires shared_lock on profiles_mutex_ which we already hold
+    std::vector<std::pair<std::string, std::shared_ptr<profile_data>>> snapshot;
+    snapshot.reserve(total_profiles_.load(std::memory_order_relaxed));
+    for (const auto& shard : shards_) {
+        std::shared_lock<std::shared_mutex> lock(shard.mutex);
+        for (const auto& [name, profile] : shard.profiles) {
+            if (profile) {
+                snapshot.emplace_back(name, profile);
+            }
+        }
+    }
+
+    std::vector<performance_metrics> result;
+    result.reserve(snapshot.size());
+
+    std::unordered_map<std::string, performance_profile> lf_profiles;
+    if (has_lf && lock_free_collector_) {
+        lf_profiles = lock_free_collector_->get_all_profiles();
+    }
+
+    for (const auto& [name, profile] : snapshot) {
+        std::vector<std::chrono::nanoseconds> samples_copy;
         performance_metrics metrics;
         metrics.operation_name = name;
-        metrics.call_count = profile->call_count.load();
-        metrics.error_count = profile->error_count.load();
+        {
+            std::lock_guard<std::mutex> sample_lock(profile->mutex);
+            metrics.call_count = profile->call_count.load(std::memory_order_acquire);
+            metrics.error_count = profile->error_count.load(std::memory_order_relaxed);
+            samples_copy = profile->samples;
+        }
 
-        // Lock individual profile for sample access
-        std::lock_guard sample_lock(profile->mutex);
-
-        if (!profile->samples.empty()) {
-            // Convert deque to vector for statistics computation
-            std::vector<std::chrono::nanoseconds> samples_vec(
-                profile->samples.begin(), profile->samples.end());
-
-            // Use centralized statistics utilities
-            auto computed = stats::compute(samples_vec);
-
+        bool has_existing = false;
+        if (!samples_copy.empty()) {
+            // Compute statistics outside all locks with in-place sort
+            auto computed = stats::compute_inplace(samples_copy);
             metrics.min_duration = computed.min;
             metrics.max_duration = computed.max;
             metrics.mean_duration = computed.mean;
@@ -429,36 +691,70 @@ std::vector<performance_metrics> performance_profiler::get_all_metrics() const {
             metrics.p95_duration = computed.p95;
             metrics.p99_duration = computed.p99;
             metrics.total_duration = computed.total;
+            has_existing = true;
         }
 
-        result.push_back(metrics);
+        if (!lf_profiles.empty()) {
+            auto lf_it = lf_profiles.find(name);
+            if (lf_it != lf_profiles.end()) {
+                merge_profile_into_metrics(metrics, lf_it->second, has_existing);
+                lf_profiles.erase(lf_it);
+            }
+        }
+
+        result.push_back(std::move(metrics));
+    }
+
+    for (const auto& [name, prof] : lf_profiles) {
+        performance_metrics metrics;
+        metrics.operation_name = name;
+        merge_profile_into_metrics(metrics, prof, false);
+        result.push_back(std::move(metrics));
     }
 
     return result;
 }
 
 common::Result<bool> performance_profiler::clear_samples(const std::string& operation_name) {
-    std::unique_lock<std::shared_mutex> lock(profiles_mutex_);
+    if (has_lock_free_collector_.load(std::memory_order_acquire)) {
+        flush_current_thread_buffer();
+        if (lock_free_collector_) {
+            lock_free_collector_->clear_profile(operation_name);
+        }
+    }
 
-    auto it = profiles_.find(operation_name);
-    if (it != profiles_.end()) {
+    auto& shard = shards_[shard_index_for(operation_name)];
+    std::unique_lock<std::shared_mutex> lock(shard.mutex);
+
+    auto it = shard.profiles.find(operation_name);
+    if (it != shard.profiles.end()) {
         std::lock_guard<std::mutex> data_lock(it->second->mutex);
         it->second->samples.clear();
-        it->second->call_count = 0;
-        it->second->error_count = 0;
+        it->second->sample_write_idx = 0;
+        it->second->call_count.store(0, std::memory_order_relaxed);
+        it->second->error_count.store(0, std::memory_order_relaxed);
     }
 
     return common::ok(true);
 }
 
 void performance_profiler::clear_all_samples() {
-    std::unique_lock<std::shared_mutex> lock(profiles_mutex_);
+    if (has_lock_free_collector_.load(std::memory_order_acquire)) {
+        clear_current_thread_buffer();
+        if (lock_free_collector_) {
+            lock_free_collector_->clear();
+        }
+    }
 
-    for (auto& [name, profile] : profiles_) {
-        std::lock_guard<std::mutex> data_lock(profile->mutex);
-        profile->samples.clear();
-        profile->call_count = 0;
-        profile->error_count = 0;
+    for (auto& shard : shards_) {
+        std::unique_lock<std::shared_mutex> lock(shard.mutex);
+        for (auto& [name, profile] : shard.profiles) {
+            std::lock_guard<std::mutex> data_lock(profile->mutex);
+            profile->samples.clear();
+            profile->sample_write_idx = 0;
+            profile->call_count.store(0, std::memory_order_relaxed);
+            profile->error_count.store(0, std::memory_order_relaxed);
+        }
     }
 }
 
@@ -469,18 +765,45 @@ void performance_profiler::clear_all_samples() {
 // =========================================================================
 
 std::string performance_monitor::make_metric_key(const std::string& name, const tag_map& tags) {
-    std::string key = name;
-    if (!tags.empty()) {
-        // Sort tags for consistent key generation
-        std::vector<std::pair<std::string, std::string>> sorted_tags(
-            tags.begin(), tags.end());
-        std::sort(sorted_tags.begin(), sorted_tags.end());
-        for (const auto& [tag_key, tag_value] : sorted_tags) {
-            key += ";";
-            key += tag_key;
-            key += "=";
-            key += tag_value;
-        }
+    if (tags.empty()) {
+        return name;
+    }
+
+    constexpr std::size_t kInlineTagCap = 16;
+    std::array<const tag_map::value_type*, kInlineTagCap> inline_ptrs{};
+    std::vector<const tag_map::value_type*> overflow_ptrs;
+    const tag_map::value_type** ptrs = nullptr;
+    const std::size_t n = tags.size();
+
+    if (n <= kInlineTagCap) {
+        ptrs = inline_ptrs.data();
+    } else {
+        overflow_ptrs.resize(n);
+        ptrs = overflow_ptrs.data();
+    }
+
+    std::size_t idx = 0;
+    std::size_t total_len = name.size();
+    for (const auto& entry : tags) {
+        ptrs[idx++] = &entry;
+        total_len += 2 + entry.first.size() + entry.second.size();
+    }
+
+    if (n > 1) {
+        std::sort(ptrs, ptrs + n,
+                  [](const tag_map::value_type* a, const tag_map::value_type* b) {
+                      return a->first < b->first;
+                  });
+    }
+
+    std::string key;
+    key.reserve(total_len);
+    key.append(name);
+    for (std::size_t i = 0; i < n; ++i) {
+        key.push_back(';');
+        key.append(ptrs[i]->first);
+        key.push_back('=');
+        key.append(ptrs[i]->second);
     }
     return key;
 }
@@ -489,7 +812,7 @@ common::VoidResult performance_monitor::record_metric_internal(
     const std::string& name, double value,
     recorded_metric_type type, const tag_map& tags) {
 
-    if (!enabled_) {
+    if (!enabled_.load(std::memory_order_acquire)) {
         return common::ok();
     }
 
@@ -499,39 +822,78 @@ common::VoidResult performance_monitor::record_metric_internal(
         return common::VoidResult::err(err.to_common_error());
     }
 
-    const std::string key = make_metric_key(name, tags);
-
-    // Use hot_path helper for get-or-create with initialization
-    metric_data* data = hot_path::get_or_create_with_init(
-        tagged_metrics_,
-        metrics_mutex_,
-        key,
-        []() { return std::make_unique<metric_data>(); },
-        [&type, &tags](metric_data& d) {
-            d.type = type;
-            d.tags = tags;
+    std::shared_ptr<metric_data> data;
+    if (tags.empty()) {
+        {
+            std::shared_lock<std::shared_mutex> read_lock(metrics_mutex_);
+            auto it = tagged_metrics_.find(name);
+            if (it != tagged_metrics_.end()) {
+                data = it->second;
+            }
         }
-    );
+        if (!data) {
+            std::unique_lock<std::shared_mutex> write_lock(metrics_mutex_);
+            auto& entry = tagged_metrics_[name];
+            if (!entry) {
+                auto created = std::make_shared<metric_data>();
+                created->type = type;
+                entry = std::move(created);
+            }
+            data = entry;
+        }
+    } else {
+        const std::string key = make_metric_key(name, tags);
+        {
+            std::shared_lock<std::shared_mutex> read_lock(metrics_mutex_);
+            auto it = tagged_metrics_.find(key);
+            if (it != tagged_metrics_.end()) {
+                data = it->second;
+            }
+        }
+        if (!data) {
+            std::unique_lock<std::shared_mutex> write_lock(metrics_mutex_);
+            auto& entry = tagged_metrics_[key];
+            if (!entry) {
+                auto created = std::make_shared<metric_data>();
+                created->type = type;
+                created->tags = tags;
+                entry = std::move(created);
+            }
+            data = entry;
+        }
+    }
 
-    // Update the metric value based on type (protected by mutex inside data)
-    std::unique_lock<std::shared_mutex> write_lock(metrics_mutex_);
-    data->last_update = std::chrono::system_clock::now();
+    // Update outside metrics_mutex_ (shared_ptr keeps metric_data alive across clear_all_metrics)
+    data->last_update_ns.store(
+        std::chrono::system_clock::now().time_since_epoch().count(),
+        std::memory_order_relaxed);
 
     switch (type) {
-        case recorded_metric_type::counter:
-            data->value += value;  // Counters accumulate
-            break;
-        case recorded_metric_type::gauge:
-            data->value = value;  // Gauges replace
-            break;
-        case recorded_metric_type::histogram:
-            data->value = value;  // Store latest value
-            // Add to histogram samples
-            if (data->histogram_values.size() >= data->max_histogram_samples) {
-                data->histogram_values.erase(data->histogram_values.begin());
+        case recorded_metric_type::counter: {
+            double expected = data->value.load(std::memory_order_relaxed);
+            while (!data->value.compare_exchange_weak(
+                expected, expected + value,
+                std::memory_order_relaxed, std::memory_order_relaxed)) {
             }
-            data->histogram_values.push_back(value);
             break;
+        }
+        case recorded_metric_type::gauge:
+            data->value.store(value, std::memory_order_relaxed);
+            break;
+        case recorded_metric_type::histogram: {
+            data->value.store(value, std::memory_order_relaxed);
+            std::lock_guard<std::mutex> hlock(data->histogram_mutex);
+            if (data->max_histogram_samples > 0) {
+                if (data->histogram_values.size() < data->max_histogram_samples) {
+                    data->histogram_values.push_back(value);
+                } else {
+                    data->histogram_values[data->histogram_write_idx] = value;
+                    data->histogram_write_idx =
+                        (data->histogram_write_idx + 1) % data->max_histogram_samples;
+                }
+            }
+            break;
+        }
     }
 
     return common::ok();
@@ -553,20 +915,33 @@ common::VoidResult performance_monitor::record_histogram(const std::string& name
 }
 
 std::vector<tagged_metric> performance_monitor::get_all_tagged_metrics() const {
-    std::vector<tagged_metric> result;
-    std::shared_lock<std::shared_mutex> lock(metrics_mutex_);
-
-    result.reserve(tagged_metrics_.size());
-    for (const auto& [key, data] : tagged_metrics_) {
-        // Extract name from key (everything before first ';' or entire key)
-        std::string name = key;
-        auto semicolon_pos = key.find(';');
-        if (semicolon_pos != std::string::npos) {
-            name = key.substr(0, semicolon_pos);
+    std::vector<std::pair<std::string, std::shared_ptr<metric_data>>> snapshot;
+    {
+        std::shared_lock<std::shared_mutex> lock(metrics_mutex_);
+        snapshot.reserve(tagged_metrics_.size());
+        for (const auto& [key, data] : tagged_metrics_) {
+            if (data) {
+                snapshot.emplace_back(key, data);
+            }
         }
+    }
 
-        tagged_metric metric(name, data->value, data->type, data->tags);
-        metric.timestamp = data->last_update;
+    std::vector<tagged_metric> result;
+    result.reserve(snapshot.size());
+    for (const auto& [key, data] : snapshot) {
+        auto semicolon_pos = key.find(';');
+        std::string name = (semicolon_pos != std::string::npos)
+            ? key.substr(0, semicolon_pos)
+            : key;
+
+        tagged_metric metric(
+            name,
+            data->value.load(std::memory_order_relaxed),
+            data->type,
+            data->tags);
+        metric.timestamp = std::chrono::system_clock::time_point(
+            std::chrono::system_clock::duration(
+                data->last_update_ns.load(std::memory_order_relaxed)));
         result.push_back(std::move(metric));
     }
 

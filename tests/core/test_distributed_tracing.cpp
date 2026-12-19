@@ -8,8 +8,11 @@
  */
 
 #include <gtest/gtest.h>
-#include <thread>
+#include <atomic>
 #include <chrono>
+#include <future>
+#include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <kcenon/monitoring/tracing/distributed_tracer.h>
 #include <kcenon/monitoring/exporters/trace_exporters.h>
@@ -601,4 +604,122 @@ TEST_F(ExporterIntegrationTest, ExportedSpansContainCorrectData) {
     ASSERT_NE(tag_it, exported.tags.end());
     EXPECT_EQ(tag_it->second, "custom_value");
     EXPECT_TRUE(exported.is_finished());
+}
+
+TEST_F(ExporterIntegrationTest, FinishSpanAndFlushUnlockBeforeExportIO) {
+    class BlockingMockExporter : public trace_exporter_interface {
+    public:
+        std::atomic<bool> in_export{false};
+        std::promise<void> allow_return;
+        std::shared_future<void> gate{allow_return.get_future().share()};
+        std::mutex vec_mutex;
+        std::vector<trace_span> exported;
+
+        kcenon::common::VoidResult export_spans(const std::vector<trace_span>& spans) override {
+            in_export.store(true, std::memory_order_release);
+            gate.wait_for(std::chrono::seconds(5));
+            std::lock_guard<std::mutex> lock(vec_mutex);
+            exported.insert(exported.end(), spans.begin(), spans.end());
+            return kcenon::common::ok();
+        }
+        kcenon::common::VoidResult flush() override { return kcenon::common::ok(); }
+        kcenon::common::VoidResult shutdown() override { return kcenon::common::ok(); }
+        std::unordered_map<std::string, std::size_t> get_stats() const override { return {}; }
+    };
+
+    auto blocking_exporter = std::make_shared<BlockingMockExporter>();
+    tracer.set_exporter(blocking_exporter);
+
+    trace_export_settings settings;
+    settings.batch_size = 1;
+    settings.export_on_finish = true;
+    tracer.configure_export(settings);
+
+    std::thread exporter_thread([this]() {
+        auto s = tracer.start_span("slow_export_op");
+        ASSERT_TRUE(s.is_ok());
+        tracer.finish_span(s.value());
+    });
+
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!blocking_exporter->in_export.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(blocking_exporter->in_export.load(std::memory_order_acquire));
+
+    // While export_spans() I/O is blocked, get_export_stats() and another finish_span()
+    // with export_on_finish disabled must complete immediately without blocking on export_mutex_.
+    trace_export_settings queued_settings = settings;
+    queued_settings.export_on_finish = false;
+    tracer.configure_export(queued_settings);
+
+    auto fast_span = tracer.start_span("non_blocking_op");
+    ASSERT_TRUE(fast_span.is_ok());
+    EXPECT_TRUE(tracer.finish_span(fast_span.value()).is_ok());
+
+    auto stats = tracer.get_export_stats();
+    EXPECT_EQ(stats["pending_spans"], 1u);
+
+    blocking_exporter->allow_return.set_value();
+    exporter_thread.join();
+
+    EXPECT_TRUE(tracer.flush().is_ok());
+    EXPECT_EQ(blocking_exporter->exported.size(), 2u);
+}
+
+TEST_F(ExporterIntegrationTest, ConcurrentFinishFlushAndGetExportStats) {
+    class ThreadSafeMockExporter : public trace_exporter_interface {
+    public:
+        std::atomic<std::size_t> total{0};
+        kcenon::common::VoidResult export_spans(const std::vector<trace_span>& spans) override {
+            total.fetch_add(spans.size(), std::memory_order_relaxed);
+            return kcenon::common::ok();
+        }
+        kcenon::common::VoidResult flush() override { return kcenon::common::ok(); }
+        kcenon::common::VoidResult shutdown() override { return kcenon::common::ok(); }
+        std::unordered_map<std::string, std::size_t> get_stats() const override { return {}; }
+    };
+
+    auto ts_exporter = std::make_shared<ThreadSafeMockExporter>();
+    tracer.set_exporter(ts_exporter);
+
+    trace_export_settings settings;
+    settings.batch_size = 8;
+    settings.max_queue_size = 1024;
+    settings.export_on_finish = true;
+    tracer.configure_export(settings);
+
+    constexpr int num_threads = 4;
+    constexpr int spans_per_thread = 100;
+    std::vector<std::thread> threads;
+
+    for (int t = 0; t < num_threads; ++t) {
+        threads.emplace_back([this]() {
+            thread_context::create();
+            for (int i = 0; i < spans_per_thread; ++i) {
+                auto span_res = tracer.start_span("concurrent_span");
+                ASSERT_TRUE(span_res.is_ok());
+                const auto& sp = span_res.value();
+                EXPECT_EQ(sp->span_id.size(), 16u);
+                EXPECT_EQ(sp->trace_id.size(), 32u);
+                EXPECT_TRUE(tracer.finish_span(sp).is_ok());
+                if (i % 15 == 0) {
+                    (void)tracer.get_export_stats();
+                    (void)tracer.flush();
+                }
+            }
+            thread_context::clear();
+        });
+    }
+
+    for (auto& th : threads) {
+        th.join();
+    }
+
+    EXPECT_TRUE(tracer.flush().is_ok());
+    auto final_stats = tracer.get_export_stats();
+    EXPECT_EQ(final_stats["pending_spans"], 0u);
+    EXPECT_EQ(final_stats["exported_spans"], static_cast<std::size_t>(num_threads * spans_per_thread));
+    EXPECT_EQ(ts_exporter->total.load(), static_cast<std::size_t>(num_threads * spans_per_thread));
 }
