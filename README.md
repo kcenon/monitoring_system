@@ -13,11 +13,11 @@
 
 `monitoring_system` is a C++20 observability library in the [kcenon](https://github.com/kcenon) ecosystem providing metrics collection with bounded metric cardinality (`#729`, `#732`), distributed tracing (W3C Trace Context / OpenTelemetry export), health monitoring, alerting, and reliability patterns (circuit breakers, retries) with `Result<T>` error handling.
 
-Benchmark suites and measurement methodology are maintained separately in [docs/BENCHMARKS.md](docs/BENCHMARKS.md); collector implementation status is tracked in [docs/SUPPORT_STATUS.md](docs/SUPPORT_STATUS.md).
+Benchmark suites, baseline measurements, and methodology are maintained in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/performance/BASELINE.md](docs/performance/BASELINE.md); collector implementation status is tracked in [docs/SUPPORT_STATUS.md](docs/SUPPORT_STATUS.md).
 
 ## Key Features
 
-- **Metrics & Collectors**: Pluggable collector factory (`collector_factory`), system/CPU/memory/disk/network collectors, ring-buffer and time-series storage with `create()` factories and enforced cardinality limits, and optional hardware/container plugins.
+- **Metrics & Collectors**: Pluggable collector factory (`metric_factory`), system/CPU/memory/disk/network collectors, ring-buffer and time-series storage with `create()` factories and enforced cardinality limits, and optional hardware/container plugins.
 - **Distributed Tracing**: `distributed_tracer` (`global_tracer()`) with W3C `traceparent` context propagation, span lifecycle management, and optional OTLP/gRPC export (`MONITORING_WITH_GRPC=ON`).
 - **Health & Reliability**: `health_monitor`, alert rule evaluation, circuit breakers, and `common_system` `IMonitor` adapters (`make_monitor_adapter()` returning `Result<std::shared_ptr<IMonitor>>`).
 - **Zero-Asio Network Transports**: Migrated to `network_system` v1.0.0 facades (`#727`).
@@ -119,19 +119,17 @@ int main() {
 | `MONITORING_ENABLE_MODULES` | `OFF` | Build experimental C++20 module target (`kcenon::monitoring_modules`) |
 | `MONITORING_BUILD_HARDWARE_PLUGIN` | `OFF` | Build hardware monitoring plugin (`kcenon::monitoring_hardware_plugin`) |
 | `MONITORING_BUILD_CONTAINER_PLUGIN` | `OFF` | Build container monitoring plugin (`kcenon::monitoring_container_plugin`) |
-| `MONITORING_ENABLE_ASAN` / `TSAN` / `UBSAN` | `OFF` | Enable sanitizer instrumentation |
+| `MONITORING_ENABLE_ASAN` / `MONITORING_ENABLE_TSAN` / `MONITORING_ENABLE_UBSAN` | `OFF` | Enable sanitizer instrumentation (ASan and TSan are mutually exclusive) |
 
 ## Ecosystem Integration
 
 `monitoring_system` sits at **Tier 3** of the 14-repository kcenon C++20 ecosystem. It requires `common_system` (Tier 0) and `thread_system` (Tier 1), and optionally integrates `logger_system` (Tier 2) and `network_system` (Tier 4). Downstream optional consumers include `database_system`, `messaging_system`, `pacs_system`, `pacs_bridge`, and `dicom_viewer`.
 
-```mermaid
-graph TD
-    A[common_system - Tier 0] --> M[monitoring_system - Tier 3]
-    B[thread_system - Tier 1] --> M
-    L[logger_system - Tier 2] -. optional .-> M
-    M -. optional .-> D[database_system / messaging_system / pacs_system / pacs_bridge]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/ecosystem-self-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/diagrams/ecosystem-self.svg">
+  <img src="docs/assets/diagrams/ecosystem-self.svg" alt="kcenon 14-repository ecosystem topology highlighting monitoring_system">
+</picture>
 
 See [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md) for the dependency matrix and [kcenon Ecosystem Overview](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md) for the full 14-repository catalog.
 
@@ -149,6 +147,7 @@ Version `1.0.0` is staged on `main` (untagged; latest published release is `v0.1
 | [Support Status](docs/SUPPORT_STATUS.md) | Collector support matrix and platform coverage |
 | [Plugin Architecture](docs/plugin_architecture.md) | Hardware and container plugin development |
 | [Benchmarks](docs/BENCHMARKS.md) | Reproducible benchmark suites and methodology |
+| [Baseline Metrics](docs/performance/BASELINE.md) | Verified local Release/ASan/TSan performance baselines |
 | [Known Issues](docs/KNOWN_ISSUES.md) | Current limitations and sanitizer notes |
 | [SOUP Compliance](docs/SOUP.md) | IEC 62304 third-party software provenance |
 | [Changelog](CHANGELOG.md) | Release history and staged `1.0.0` changes |

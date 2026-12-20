@@ -48,7 +48,7 @@ cmake --preset debug && cmake --build --preset debug
 
 Key CMake options:
 - `MONITORING_BUILD_TESTS` (ON) — Google Test suite
-- `MONITORING_BUILD_EXAMPLES` (OFF) — Example programs
+- `MONITORING_BUILD_EXAMPLES` (ON) — Example programs
 - `MONITORING_BUILD_BENCHMARKS` (OFF) — Performance benchmarks
 - `MONITORING_WITH_NETWORK_SYSTEM` (OFF) — HTTP transport for exporters
 - `MONITORING_WITH_GRPC` (OFF) — gRPC transport for OTLP
@@ -61,8 +61,9 @@ sanitizers, benchmarks, integration tests, CVE scan, SBOM.
 
 ## Key Patterns
 
-- **Collector factory** — `metric_factory::instance()` with `register_collector<T>(name)` and
-  `create(name, config)` returning `unique_ptr<collector_interface>`
+- **Collector factory** — `metric_factory::instance()` with `register_collector<T>(name)`,
+  `create(name, config)` returning `create_result`, and `create_or_null(name, config)`
+  returning `unique_ptr<collector_interface>`
 - **Metrics pipeline** — Observer pattern via `interface_observable`; `central_collector`
   aggregates multiple `interface_metric_source` instances
 - **Distributed tracing** — `trace_span` with trace_id/span_id/parent, thread-local context
@@ -93,7 +94,7 @@ network_system   (Tier 4) [optional] — HTTP transport for exporters
 
 ## Known Constraints
 
-- C++20 required; GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 14+
+- C++20 required; GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 15+
 - Build requires sibling repos: common_system, thread_system must be cloned alongside
 - Jaeger (`Batch`/`Span`) and Zipkin (`ListOfSpans`/`Span`) protobuf wire formats
   are implemented via a zero-dependency encoder in

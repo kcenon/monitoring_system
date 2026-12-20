@@ -12,14 +12,14 @@ category: "INTR"
 
 > **SSOT**: This document is the single source of truth for **Integration Guide - Monitoring System**.
 
-> **Language:** **English** <!-- TODO: INTEGRATION.kr.md not available -->
+> **Language:** **English**
 
 ## Overview
 
-This guide describes how to integrate monitoring_system with other modules in the ecosystem. Monitoring System provides comprehensive observability and reliability patterns that seamlessly integrate with common, thread, and logger systems for production-grade monitoring capabilities.
+This guide describes how to integrate monitoring_system with other modules in the ecosystem. Monitoring System provides comprehensive observability and reliability patterns that integrate with common, thread, logger, and network systems.
 
-**Version:** 0.2.0.0
-**Last Updated:** 2025-10-22
+**Version:** 1.0.0
+**Last Updated:** 2026-12-20
 
 ---
 
@@ -72,7 +72,7 @@ if (span_result) {
 find_package(monitoring_system CONFIG REQUIRED)
 
 target_link_libraries(your_target PRIVATE
-    kcenon::monitoring_system
+    monitoring_system::monitoring_system
 )
 ```
 
@@ -161,13 +161,13 @@ if (result.is_ok()) {
 
 ```cmake
 # Enable common_system integration (mandatory)
-set(BUILD_WITH_COMMON_SYSTEM ON)
+set(KCENON_WITH_COMMON_SYSTEM ON)
 
 find_package(monitoring_system CONFIG REQUIRED)
 find_package(common_system CONFIG REQUIRED)
 
 target_link_libraries(your_target PRIVATE
-    kcenon::monitoring_system
+    monitoring_system::monitoring_system
     kcenon::common_system
 )
 ```
@@ -231,14 +231,14 @@ if (span_result) {
 ### Build Configuration
 
 ```cmake
-# Enable thread_system integration
-set(MONITORING_USE_THREAD_SYSTEM ON)
+# Enable thread_system integration (required)
+set(KCENON_WITH_THREAD_SYSTEM ON)
 
 find_package(monitoring_system CONFIG REQUIRED)
 find_package(thread_system CONFIG REQUIRED)
 
 target_link_libraries(your_target PRIVATE
-    kcenon::monitoring_system
+    monitoring_system::monitoring_system
     thread_system::interfaces
 )
 ```
@@ -334,14 +334,14 @@ event_bus.subscribe<monitoring_system::health_check_event>(
 ### Build Configuration
 
 ```cmake
-# Enable logger_system integration
-set(BUILD_WITH_LOGGER_SYSTEM ON)
+# Enable logger_system integration (optional - runtime DI via ILogger)
+set(KCENON_WITH_LOGGER_SYSTEM ON)
 
 find_package(monitoring_system CONFIG REQUIRED)
 find_package(logger_system CONFIG REQUIRED)
 
 target_link_libraries(your_target PRIVATE
-    kcenon::monitoring_system
+    monitoring_system::monitoring_system
     kcenon::logger_system
 )
 ```
@@ -353,23 +353,28 @@ target_link_libraries(your_target PRIVATE
 ### CMake Options
 
 ```cmake
-# Core options
+# Core options (defaults from cmake/options.cmake)
 option(MONITORING_BUILD_TESTS "Build unit tests" ON)
 option(MONITORING_BUILD_INTEGRATION_TESTS "Build integration tests" ON)
 option(MONITORING_BUILD_EXAMPLES "Build example programs" ON)
 option(MONITORING_BUILD_BENCHMARKS "Build benchmarks" OFF)
 
 # Integration options
-option(BUILD_WITH_COMMON_SYSTEM "Enable common_system integration" ON)
-option(MONITORING_USE_THREAD_SYSTEM "Enable thread_system integration" OFF)
-option(BUILD_WITH_LOGGER_SYSTEM "Enable logger_system integration" OFF)
+option(KCENON_WITH_COMMON_SYSTEM "Enable common_system integration" ON)
+option(KCENON_WITH_THREAD_SYSTEM "Enable thread_system integration (REQUIRED)" ON)
+option(KCENON_WITH_LOGGER_SYSTEM "Enable logger_system integration (OPTIONAL)" OFF)
+option(KCENON_WITH_NETWORK_SYSTEM "Enable network_system integration for HTTP transport (OPTIONAL)" OFF)
 
 # Sanitizer options
-option(ENABLE_ASAN "Enable AddressSanitizer" OFF)
-option(ENABLE_TSAN "Enable ThreadSanitizer" OFF)
-option(ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer" OFF)
-option(ENABLE_COVERAGE "Enable coverage reporting" OFF)
+# NOTE: AddressSanitizer (MONITORING_ENABLE_ASAN) and ThreadSanitizer (MONITORING_ENABLE_TSAN)
+#       are mutually exclusive at link/runtime and CANNOT be enabled simultaneously.
+option(MONITORING_ENABLE_ASAN "Enable AddressSanitizer" OFF)
+option(MONITORING_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+option(MONITORING_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer" OFF)
+option(MONITORING_ENABLE_COVERAGE "Enable coverage reporting" OFF)
 ```
+
+> **Important**: `MONITORING_ENABLE_ASAN` and `MONITORING_ENABLE_TSAN` are **mutually exclusive** and cannot be combined in the same build. Run ASan+UBSan (`-DMONITORING_ENABLE_ASAN=ON -DMONITORING_ENABLE_UBSAN=ON`) and TSan (`-DMONITORING_ENABLE_TSAN=ON`) in separate build directories or presets (`cmake --preset asan` vs `cmake --preset tsan`).
 
 ### Full Integration Example
 
@@ -380,10 +385,10 @@ project(my_application)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Enable all integrations
-set(BUILD_WITH_COMMON_SYSTEM ON)
-set(MONITORING_USE_THREAD_SYSTEM ON)
-set(BUILD_WITH_LOGGER_SYSTEM ON)
+# Enable ecosystem integrations
+set(KCENON_WITH_COMMON_SYSTEM ON)
+set(KCENON_WITH_THREAD_SYSTEM ON)
+set(KCENON_WITH_LOGGER_SYSTEM ON)
 
 # Find all required packages
 find_package(monitoring_system CONFIG REQUIRED)
@@ -394,7 +399,7 @@ find_package(logger_system CONFIG REQUIRED)
 add_executable(my_app main.cpp)
 
 target_link_libraries(my_app PRIVATE
-    kcenon::monitoring_system
+    monitoring_system::monitoring_system
     kcenon::common_system
     thread_system::interfaces
     kcenon::logger_system
@@ -466,11 +471,11 @@ target_link_libraries(my_app PRIVATE
 
 ### Common Issues
 
-#### 1. Link Error: `undefined reference to monitoring_system::performance_monitor`
+#### 1. Link Error: `undefined reference to kcenon::monitoring::performance_monitor`
 
 **Solution**: Ensure monitoring_system is properly linked
 ```cmake
-target_link_libraries(your_target PRIVATE kcenon::monitoring_system)
+target_link_libraries(your_target PRIVATE monitoring_system::monitoring_system)
 ```
 
 #### 2. Missing common_system Interfaces
@@ -478,17 +483,17 @@ target_link_libraries(your_target PRIVATE kcenon::monitoring_system)
 **Problem**: Compilation errors about missing IMonitor or Result<T>
 **Solution**: Enable common_system integration
 ```cmake
-set(BUILD_WITH_COMMON_SYSTEM ON)
+set(KCENON_WITH_COMMON_SYSTEM ON)
 find_package(common_system CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE kcenon::common_system)
 ```
 
 #### 3. Thread System Adapter Not Found
 
-**Problem**: Cannot find thread_system_adapter
-**Solution**: Enable thread_system integration and link properly
+**Problem**: Cannot find `thread_to_monitoring_adapter`
+**Solution**: Enable thread_system integration and include `<kcenon/monitoring/adapters/thread_to_monitoring_adapter.h>`
 ```cmake
-set(MONITORING_USE_THREAD_SYSTEM ON)
+set(KCENON_WITH_THREAD_SYSTEM ON)
 find_package(thread_system CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE thread_system::interfaces)
 ```
@@ -548,10 +553,10 @@ See [examples/](../../examples/) for complete applications demonstrating:
 cd monitoring_system
 mkdir build && cd build
 cmake .. -DMONITORING_BUILD_EXAMPLES=ON \
-         -DBUILD_WITH_COMMON_SYSTEM=ON \
-         -DMONITORING_USE_THREAD_SYSTEM=ON \
-         -DBUILD_WITH_LOGGER_SYSTEM=ON
-make
+         -DKCENON_WITH_COMMON_SYSTEM=ON \
+         -DKCENON_WITH_THREAD_SYSTEM=ON \
+         -DKCENON_WITH_LOGGER_SYSTEM=ON
+cmake --build .
 ./examples/basic_monitoring_example
 ./examples/distributed_tracing_example
 ./examples/health_reliability_example

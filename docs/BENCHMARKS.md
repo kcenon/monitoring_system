@@ -12,9 +12,11 @@ category: "PERF"
 
 > **SSOT**: This document is the single source of truth for **Monitoring System - Performance Benchmarks**.
 
-**Version**: 0.4.0.0
-**Last Updated**: 2025-11-15
-**Platform**: Apple M1 (8-core) @ 3.2GHz, 16GB RAM, macOS Sonoma
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
+**Platform**: 8-core macOS ARM64 host, Release (`-O3 -DNDEBUG`), Google Benchmark (`--benchmark_min_time=0.2s --benchmark_repetitions=3`, median `cpu_time`)
+
+> **SSOT**: Authoritative measured baselines are maintained in [performance/BASELINE.md](performance/BASELINE.md).
 
 ---
 
@@ -33,58 +35,41 @@ category: "PERF"
 
 ## Executive Summary
 
-The monitoring system delivers industry-leading performance across all core operations:
+The monitoring system delivers low-latency hot-path recording and sub-nanosecond metric lookups (measured `2026-12-20` in [performance/BASELINE.md](performance/BASELINE.md)):
 
-**Key Highlights**:
-- **10M+ metric operations/second** - Atomic counter performance
-- **2.5M spans/second** - Distributed trace span creation
-- **500K health checks/second** - Health validation throughput
-- **<50ns latency** - Context propagation overhead
-- **<5MB baseline memory** - Minimal memory footprint
-- **90% compression** - Time-series data efficiency
-
-**Performance Grade**: **A+** (Exceptional)
+**Key Highlights (Verified 2026-12-20)**:
+- **5.72 ns** isolated `BM_TLSBuffer_Record_Single` (17.11 ns in full-suite run)
+- **22.62 ns** `BM_Concurrent_TLSBuffer/threads:8` (-97.73% vs `1024.45 ns` pre-optimization baseline)
+- **18.04 ns** `BM_CounterIncrement` / **0.48 ns** `BM_CounterValueRetrieval`
+- **4.77 ns** `BM_HistogramUpdate_HotPath` / **5.04 ns** `BM_TimerRecord` / **1.50 ns** `BM_TimerPercentile`
+- **0.32 ns** `BM_AdaptiveConfig_GetIntervalForLoad` / **59.29 ns** `BM_Workload_WithMonitoring`
+- **1118/1123 CTest cases passing** across Release, Debug ASan+UBSan (0 findings), and Debug TSan (0 findings)
 
 ---
 
 ## Core Performance Metrics
 
-### Metrics Collection Performance
+### Measured Google Benchmark Baselines (2026-12-20)
 
-| Operation | Throughput | Latency (P50) | Latency (P95) | Latency (P99) |
-|-----------|------------|---------------|---------------|---------------|
-| **Counter Increment** | 10.5M ops/sec | 95 ns | 120 ns | 150 ns |
-| **Gauge Update** | 8.2M ops/sec | 122 ns | 145 ns | 180 ns |
-| **Histogram Recording** | 5.1M ops/sec | 196 ns | 245 ns | 290 ns |
-| **Timer Start/Stop** | 6.3M ops/sec | 159 ns | 195 ns | 235 ns |
-| **Snapshot Collection** | 850K ops/sec | 1.18 μs | 1.65 μs | 2.1 μs |
+| Benchmark | Measured (`cpu_time`) | Notes |
+|-----------|-----------------------|-------|
+| `BM_TLSBuffer_Record_Single` | 5.72 ns (isolated) / 17.11 ns (full suite) | Lock-free TLS recording |
+| `BM_TLSBuffer_Record_AutoFlush` | 8.88 ns | -80.42% vs baseline |
+| `BM_Concurrent_TLSBuffer/threads:1` | 7.29 ns | -84.11% vs baseline |
+| `BM_Concurrent_TLSBuffer/threads:8` | 22.62 ns | -97.73% vs baseline (`1024.45 ns`) |
+| `BM_Concurrent_Flush/threads:8` | 4200.02 ns | -94.44% vs baseline (`73586.79 ns`) |
+| `BM_ProfilerRecording_Single` | 46.27 ns | Thread-safe sharded `shared_ptr` |
+| `BM_ProfilerRecording_Concurrent/threads:4` | 47.94 ns | -83.45% vs baseline (`284.83 ns`) |
+| `BM_CounterIncrement` | 18.04 ns | Core counter metric |
+| `BM_CounterValueRetrieval` | 0.48 ns | Lock-free atomic read |
+| `BM_GaugeSet` / `BM_GaugeGet` | 18.14 ns / 0.48 ns | Core gauge metric |
+| `BM_HistogramUpdate_HotPath` | 4.77 ns | Hot-path histogram update |
+| `BM_TimerRecord` / `BM_TimerPercentile` | 5.04 ns / 1.50 ns | Atomic acquire-load sorted flag |
+| `BM_TimerScopeOverhead` | 44.66 ns | Scoped timer overhead |
+| `BM_AdaptiveConfig_GetIntervalForLoad` | 0.32 ns | Load-level interval lookup |
+| `BM_Workload_WithMonitoring` | 59.29 ns | -38.52% vs baseline (`97.79 ns`) |
 
-### Distributed Tracing Performance
-
-| Operation | Throughput | Latency (P50) | Latency (P95) | Latency (P99) |
-|-----------|------------|---------------|---------------|---------------|
-| **Span Creation** | 2.5M spans/sec | 400 ns | 580 ns | 720 ns |
-| **Span Tagging** | 8.5M ops/sec | 118 ns | 152 ns | 195 ns |
-| **Context Propagation** | 15M ops/sec | 67 ns | 95 ns | 125 ns |
-| **Span Completion** | 2.8M ops/sec | 357 ns | 495 ns | 620 ns |
-| **Trace Export (batch 100)** | 100K batches/sec | 10 μs | 15 μs | 22 μs |
-
-### Health Monitoring Performance
-
-| Operation | Throughput | Latency (P50) | Latency (P95) | Latency (P99) |
-|-----------|------------|---------------|---------------|---------------|
-| **Health Check Execution** | 520K checks/sec | 1.92 μs | 2.85 μs | 3.5 μs |
-| **Circuit Breaker Evaluation** | 12M ops/sec | 83 ns | 115 ns | 145 ns |
-| **Dependency Validation** | 450K ops/sec | 2.22 μs | 3.1 μs | 4.2 μs |
-| **Health Status Query** | 9.5M ops/sec | 105 ns | 135 ns | 170 ns |
-
-### Storage Backend Performance
-
-| Backend | Write Throughput | Read Throughput | Compression Ratio | Storage Overhead |
-|---------|------------------|-----------------|-------------------|------------------|
-| **Memory Storage** | 8.5M ops/sec | 12M ops/sec | N/A | <1MB baseline |
-| **File Storage** | 2.1M ops/sec | 3.8M ops/sec | 3:1 (gzip) | ~5MB baseline |
-| **Time-Series Storage** | 1.8M ops/sec | 2.5M ops/sec | 10:1 (custom) | ~3MB baseline |
+See [performance/BASELINE.md](performance/BASELINE.md) for the complete 54-benchmark comparison table across `d73cddef` and Tier 0-2 rebuilds (`thread_system` `1e025c97`, `logger_system` `aa67751`).
 
 ---
 
@@ -386,10 +371,10 @@ circuit_breaker db_breaker("database", circuit_breaker_config{
 - **Storage**: 512GB NVMe SSD
 
 **Software**:
-- **OS**: macOS Sonoma 14.2
-- **Compiler**: Apple Clang 15.0.0
-- **C++ Standard**: C++17 (with C++20 features when available)
-- **Optimization**: `-O3 -march=native -DNDEBUG`
+- **OS**: macOS 15 (CI verified on Ubuntu 24.04, macOS 15, Windows 2022)
+- **Compiler**: Apple Clang 15+ (GCC 13+ / Clang 17+ / MSVC 2022+)
+- **C++ Standard**: C++20
+- **Optimization**: `-O3 -DNDEBUG`
 
 ### Benchmark Framework
 
@@ -421,14 +406,16 @@ circuit_breaker db_breaker("database", circuit_breaker_config{
 **Reproduce Benchmarks**:
 ```bash
 # Build with optimizations
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BENCHMARKS=ON
-cmake --build build
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DMONITORING_BUILD_BENCHMARKS=ON
+cmake --build build --target monitoring_benchmarks
 
 # Run benchmarks
-./build/benchmarks/monitoring_system_benchmarks
+./build/benchmarks/monitoring_benchmarks
 
-# Run with profiling
-./build/benchmarks/monitoring_system_benchmarks --benchmark_perf_counters=CYCLES,INSTRUCTIONS
+# Run with JSON export
+./build/benchmarks/monitoring_benchmarks \
+  --benchmark_format=json \
+  --benchmark_out=benchmark_results.json
 ```
 
 **Expected Variations**: ±5% due to thermal throttling, background processes
@@ -437,7 +424,7 @@ cmake --build build
 
 ## Historical Performance Data
 
-> **Note**: The latest tagged release is `v0.1.0` (`CMakeLists.txt` version `1.0.0`). See the CI [Performance Regression workflow](../.github/workflows/perf-regression.yml) for current automated benchmark checks.
+> **Note**: The latest tagged release is `v0.1.0` (`CMakeLists.txt` version `1.0.0`). See the CI [Performance Regression workflow](../.github/workflows/performance-regression.yml) for current automated benchmark checks.
 
 ---
 

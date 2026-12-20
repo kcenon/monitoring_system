@@ -12,8 +12,8 @@ category: "GUID"
 
 > **SSOT**: This document is the single source of truth for **Monitoring System - Frequently Asked Questions**.
 
-> **Version:** 0.1.0
-> **Last Updated:** 2025-11-11
+> **Version:** 1.0.0
+> **Last Updated:** 2026-12-20
 > **Audience:** Users, Developers, DevOps Engineers
 
 This FAQ addresses common questions about the monitoring_system, covering setup, usage, integration, performance, and troubleshooting.
@@ -81,7 +81,7 @@ auto system = monitoring_system::builder()
 - GCC 13+
 - Clang 17+
 - MSVC 2022+
-- Apple Clang 14+
+- Apple Clang 15+
 
 ---
 
@@ -161,17 +161,17 @@ cmake --build . --target install
 
 **Optional Dependencies:**
 ```cmake
-# Thread system integration
-set(USE_THREAD_SYSTEM ON)
+# Thread system integration (required)
+set(KCENON_WITH_THREAD_SYSTEM ON)
 
-# Logger system integration
-set(BUILD_WITH_LOGGER_SYSTEM ON)
+# Logger system integration (optional)
+set(KCENON_WITH_LOGGER_SYSTEM ON)
 
-# Enable dashboard
-set(ENABLE_DASHBOARD ON)  # Requires web framework
+# Network system integration (optional HTTP exporter transport)
+set(KCENON_WITH_NETWORK_SYSTEM ON)
 
-# Enable benchmarks
-set(BUILD_BENCHMARKS ON)  # Requires Google Benchmark
+# Enable benchmarks (requires Google Benchmark)
+set(MONITORING_BUILD_BENCHMARKS ON)
 ```
 
 **Platform-Specific:**
@@ -988,7 +988,7 @@ scrape_configs:
 ### Documentation
 - **[Quick Start Guide](QUICK_START.md)** - Get started in 5 minutes
 - **[API Reference](../API_REFERENCE.md)** - Complete API documentation
-- **[Architecture Guide](../advanced/ARCHITECTURE_GUIDE.md)** - System design
+- **[Architecture Guide](../ARCHITECTURE.md)** - System design
 - **[Best Practices](BEST_PRACTICES.md)** - Production patterns
 - **[Troubleshooting](TROUBLESHOOTING.md)** - Common issues
 

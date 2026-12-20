@@ -1,3 +1,5 @@
+> **Deprecated / Archived** (2026-12-20): See the canonical changelog at [`../../CHANGELOG.md`](../../CHANGELOG.md).
+
 <!-- SSOT: CHANGELOG.md -->
 
 # Changelog

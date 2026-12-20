@@ -174,7 +174,7 @@ Use this checklist when migrating your codebase:
 
 - [Quick Start Guide](QUICK_START.md) - Getting started with monitoring_system
 - [API Reference](../API_REFERENCE.md) - Complete API documentation
-- [CHANGELOG](../CHANGELOG.md) - Version history and migration notes
+- [CHANGELOG](../../CHANGELOG.md) - Version history and migration notes
 
 ---
 

@@ -1,3 +1,13 @@
+---
+doc_id: "MON-INTR-005"
+doc_title: "Ecosystem Integration"
+doc_version: "1.0.0"
+doc_date: "2026-12-20"
+doc_status: "Released"
+project: "monitoring_system"
+category: "INTR"
+---
+
 # Ecosystem Integration
 
 ## Position in kcenon Ecosystem
@@ -5,6 +15,12 @@
 - **Tier:** 3 (Observability)
 - **Lifecycle Status:** `active`
 - **Role:** Modern C++20 observability platform providing metrics collection, distributed tracing, health monitoring, and reliability patterns.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/diagrams/ecosystem-self-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/diagrams/ecosystem-self.svg">
+  <img src="./assets/diagrams/ecosystem-self.svg" alt="kcenon 14-repository ecosystem topology highlighting monitoring_system">
+</picture>
 
 ## Dependencies
 

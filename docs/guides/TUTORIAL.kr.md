@@ -763,7 +763,7 @@ std::cout << "Monitoring overhead: " << profile.cpu_percent << "%" << std::endl;
 ## 추가 리소스
 
 - [API Reference](../API_REFERENCE.md) - 완전한 API 문서
-- [Architecture Guide](../advanced/ARCHITECTURE_GUIDE.md) - 시스템 설계 및 아키텍처
+- [Architecture Guide](../ARCHITECTURE.kr.md) - 시스템 설계 및 아키텍처
 - [Performance Tuning](../performance/PERFORMANCE_TUNING.md) - 최적화 가이드
 - [Examples](../../examples/) - 작동하는 코드 예제
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Modernize active documentation to v1.0.0 SSOT (`metric_factory`, `::create()` factories, `make_monitor_adapter()`, 16 collector headers, zero-dependency protobuf wire encoders, mutually exclusive ASan/TSan sanitizer flags, and Apple Clang 15+ requirement).
+- Resolve Git merge conflict markers in `docs/performance/BASELINE.kr.md`, sync `BASELINE.kr.md` and `BENCHMARKS.{md,kr.md}` with the 2026-12-20 baselines, and fix Doxygen `INPUT` / `INCLUDE_PATH` / `EXCLUDE` configuration.
+- Migrate Mermaid and key ASCII architecture/state/pipeline diagrams to light/dark declarative SVG pairs in `docs/assets/diagrams/`, update `scripts/readme_lint.py` for local diagram SVGs, archive superseded documentation under `docs/archive/`, and synchronize `docs/README.md`.
+
 ## [1.0.0] - 2026-12-15
 
 ### Added

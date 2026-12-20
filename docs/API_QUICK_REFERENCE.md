@@ -1,3 +1,13 @@
+---
+doc_id: "MON-API-005"
+doc_title: "API Quick Reference -- monitoring_system"
+doc_version: "1.0.0"
+doc_date: "2026-12-20"
+doc_status: "Released"
+project: "monitoring_system"
+category: "API"
+---
+
 # API Quick Reference -- monitoring_system
 
 Cheat-sheet for the most common `monitoring_system` APIs.
@@ -280,15 +290,22 @@ exporter->stop();
 
 ---
 
-## Performance Monitor
+## Performance Monitor & IMonitor Adapter
 
 ```cpp
 #include <kcenon/monitoring/core/performance_monitor.h>
+#include <kcenon/monitoring/adapters/performance_monitor_adapter.h>
 
-// Implements common_system::IMonitor
-performance_monitor monitor;
-monitor.record_metric("request_latency", 42.5);
-monitor.increment_counter("requests_total");
+auto monitor = std::make_shared<performance_monitor>("my_service");
+monitor->set_enabled(true);
+monitor->record_counter("requests_total", 1.0);
+
+// Expose via common::interfaces::IMonitor using Result-based factory
+auto adapter_res = make_monitor_adapter(monitor);
+if (adapter_res.is_ok()) {
+    auto imonitor = adapter_res.value();
+    auto snapshot = imonitor->get_metrics();
+}
 ```
 
 ---

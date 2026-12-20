@@ -12,9 +12,9 @@ category: "GUID"
 
 > **SSOT**: This document is the single source of truth for **Stream Processing and Aggregation Framework**.
 
-> **Version**: 0.4.0.0
+> **Version**: 1.0.0
 > **Status**: Active
-> **Last Updated**: 2025-12-01
+> **Last Updated**: 2026-12-20
 
 ## Table of Contents
 

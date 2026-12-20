@@ -135,7 +135,7 @@ observability library.
 | Clause | Process | How monitoring_system helps | Feature references |
 |--------|---------|----------------------------|--------------------|
 | 8.3.3 | Change management | Metrics and traces emitted before/after a change give the operator data for pre/post-change comparison. The library does not manage change tickets. | `core/performance_monitor.h`, `tracing/distributed_tracer.h` |
-| 8.3.4 | Release and deployment management | CI pipelines (coverage, static analysis, sanitizers, benchmarks) produce per-release evidence. Release information is published in `CHANGELOG.md` and the documentation registry. | `docs/CHANGELOG.md`, `docs/PRODUCTION_QUALITY.md`, `docs/README.md` |
+| 8.3.4 | Release and deployment management | CI pipelines (coverage, static analysis, sanitizers, benchmarks) produce per-release evidence. Release information is published in `CHANGELOG.md` and the documentation registry. | `CHANGELOG.md`, `docs/PRODUCTION_QUALITY.md`, `docs/README.md` |
 
 ### Clause 8.4 Resolution and Fulfilment
 

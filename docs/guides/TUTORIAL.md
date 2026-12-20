@@ -763,7 +763,7 @@ For more troubleshooting tips, see the [Troubleshooting Guide](TROUBLESHOOTING.m
 ## Further Resources
 
 - [API Reference](../API_REFERENCE.md) - Complete API documentation
-- [Architecture Guide](../advanced/ARCHITECTURE_GUIDE.md) - System design and architecture
+- [Architecture Guide](../ARCHITECTURE.md) - System design and architecture
 - [Performance Tuning](../performance/PERFORMANCE_TUNING.md) - Optimization guide
 - [Examples](../../examples/) - Working code examples
 

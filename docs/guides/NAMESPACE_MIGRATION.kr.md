@@ -174,7 +174,7 @@ int main() {
 
 - [빠른 시작 가이드](QUICK_START.kr.md) - monitoring_system 시작하기
 - [API 레퍼런스](../API_REFERENCE.kr.md) - 전체 API 문서
-- [변경 이력](../CHANGELOG.kr.md) - 버전 기록 및 마이그레이션 노트
+- [변경 이력](../../CHANGELOG.md) - 버전 기록 및 마이그레이션 노트
 
 ---
 

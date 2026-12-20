@@ -3,10 +3,12 @@ doc_id: "MON-PROJ-001"
 doc_title: "변경 로그"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "monitoring_system"
 category: "PROJ"
 ---
+
+> **Deprecated / Archived** (2026-12-20): See the canonical changelog at [`../../CHANGELOG.md`](../../CHANGELOG.md).
 
 # 변경 로그
 

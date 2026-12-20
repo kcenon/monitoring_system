@@ -3,10 +3,12 @@ doc_id: "MON-GUID-005"
 doc_title: "System Current State - Phase 0 Baseline"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "monitoring_system"
 category: "GUID"
 ---
+
+> **Deprecated / Archived** (2026-12-20): Superseded by [`docs/SUPPORT_STATUS.md`](../../SUPPORT_STATUS.md) and [`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md).
 
 # System Current State - Phase 0 Baseline
 
