@@ -20,10 +20,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <queue>
 #include <thread>
 #include <typeindex>
 #include <unordered_map>
@@ -201,7 +201,10 @@ public:
             is_running_ = false;
         }
 
-        // Wake up all worker threads
+        // Wake up all worker threads (synchronize with queue_mutex_ to avoid missed wakeup)
+        {
+            std::lock_guard<std::mutex> qlock(queue_mutex_);
+        }
         queue_cv_.notify_all();
 
         // Wait for all workers to finish
@@ -241,18 +244,19 @@ public:
         std::lock_guard<std::mutex> lock(handlers_mutex_);
 
         auto it = handlers_.find(token.get_event_type());
-        if (it != handlers_.end()) {
-            auto& handler_list = it->second;
-            handler_list.erase(
-                std::remove_if(handler_list.begin(), handler_list.end(),
-                              [&token](const event_handler_wrapper& wrapper) {
-                                  return wrapper.id == token.get_handler_id();
-                              }),
-                handler_list.end()
-            );
+        if (it != handlers_.end() && it->second) {
+            auto updated = std::make_shared<std::vector<event_handler_wrapper>>();
+            updated->reserve(it->second->size());
+            for (const auto& wrapper : *it->second) {
+                if (wrapper.id != token.get_handler_id()) {
+                    updated->push_back(wrapper);
+                }
+            }
 
-            if (handler_list.empty()) {
+            if (updated->empty()) {
                 handlers_.erase(it);
+            } else {
+                it->second = std::move(updated);
             }
         }
 
@@ -279,8 +283,10 @@ public:
         bool back_pressure_active = queue_size >= config_.back_pressure_threshold;
 
         size_t total_subscribers = 0;
-        for (const auto& [type, handlers] : handlers_) {
-            total_subscribers += handlers.size();
+        for (const auto& [type, handler_list] : handlers_) {
+            if (handler_list) {
+                total_subscribers += handler_list->size();
+            }
         }
 
         return {
@@ -311,7 +317,7 @@ protected:
                 should_sleep = current_size >= config_.back_pressure_threshold;
             }
 
-            event_queue_.emplace(event_type, std::move(event), event_priority::normal);
+            event_queue_.emplace_back(event_type, std::move(event), event_priority::normal);
             total_events_published_.fetch_add(1);
         }
 
@@ -332,13 +338,21 @@ protected:
 
         std::lock_guard<std::mutex> lock(handlers_mutex_);
 
-        handlers_[event_type].emplace_back(std::move(handler), priority, handler_id);
+        auto updated = std::make_shared<std::vector<event_handler_wrapper>>();
+        auto it = handlers_.find(event_type);
+        if (it != handlers_.end() && it->second) {
+            updated->reserve(it->second->size() + 1);
+            *updated = *it->second;
+        }
+        updated->emplace_back(std::move(handler), priority, handler_id);
 
         // Sort handlers by priority
-        std::sort(handlers_[event_type].begin(), handlers_[event_type].end(),
+        std::sort(updated->begin(), updated->end(),
                  [](const event_handler_wrapper& a, const event_handler_wrapper& b) {
                      return static_cast<int>(a.priority) > static_cast<int>(b.priority);
                  });
+
+        handlers_[event_type] = std::move(updated);
 
         return subscription_token(event_type, handler_id);
     }
@@ -354,36 +368,37 @@ protected:
     size_t get_subscriber_count_impl(std::type_index event_type) const override {
         std::lock_guard<std::mutex> lock(handlers_mutex_);
         auto it = handlers_.find(event_type);
-        return it != handlers_.end() ? it->second.size() : 0;
+        return (it != handlers_.end() && it->second) ? it->second->size() : 0;
     }
 
 private:
     // Process events worker thread
     void process_events_worker() {
+        std::vector<event_envelope> batch;
+        batch.reserve(10);
+
         while (!stop_requested_) {
-            std::unique_lock<std::mutex> lock(queue_mutex_);
+            batch.clear();
+            {
+                std::unique_lock<std::mutex> lock(queue_mutex_);
 
-            // Wait for events or stop signal
-            queue_cv_.wait_for(lock, config_.processing_interval,
-                              [this] { return !event_queue_.empty() || stop_requested_; });
+                // Wait for events or stop signal
+                queue_cv_.wait_for(lock, config_.processing_interval,
+                                  [this] { return !event_queue_.empty() || stop_requested_; });
 
-            if (stop_requested_ && event_queue_.empty()) {
-                break;
+                if (stop_requested_ && event_queue_.empty()) {
+                    break;
+                }
+
+                // Extract a batch of events using move semantics
+                const size_t batch_size = (std::min)(size_t(10), event_queue_.size());
+                for (size_t i = 0; i < batch_size && !event_queue_.empty(); ++i) {
+                    batch.push_back(std::move(event_queue_.front()));
+                    event_queue_.pop_front();
+                }
             }
 
-            // Process a batch of events
-            std::vector<event_envelope> batch;
-            size_t batch_size = std::min(size_t(10), event_queue_.size());
-
-            for (size_t i = 0; i < batch_size && !event_queue_.empty(); ++i) {
-                // Copy element then pop to avoid const_cast UB
-                batch.push_back(event_queue_.top());
-                event_queue_.pop();
-            }
-
-            lock.unlock();
-
-            // Process the batch
+            // Process the batch outside queue_mutex_
             for (auto& envelope : batch) {
                 dispatch_event(envelope);
                 total_events_processed_.fetch_add(1);
@@ -398,8 +413,8 @@ private:
             std::lock_guard<std::mutex> lock(queue_mutex_);
             pending.reserve(event_queue_.size());
             while (!event_queue_.empty()) {
-                pending.push_back(event_queue_.top());
-                event_queue_.pop();
+                pending.push_back(std::move(event_queue_.front()));
+                event_queue_.pop_front();
             }
         }
 
@@ -411,17 +426,24 @@ private:
 
     // Dispatch event to handlers
     void dispatch_event(const event_envelope& envelope) {
-        std::lock_guard<std::mutex> lock(handlers_mutex_);
+        std::shared_ptr<const std::vector<event_handler_wrapper>> handlers_snapshot;
+        {
+            std::lock_guard<std::mutex> lock(handlers_mutex_);
+            auto it = handlers_.find(envelope.type);
+            if (it != handlers_.end()) {
+                handlers_snapshot = it->second;
+            }
+        }
 
-        auto it = handlers_.find(envelope.type);
-        if (it != handlers_.end()) {
-            for (const auto& wrapper : it->second) {
+        // Invoke handlers outside handlers_mutex_ to allow concurrent workers
+        // and safe reentrant subscribe/unsubscribe from callbacks
+        if (handlers_snapshot) {
+            for (const auto& wrapper : *handlers_snapshot) {
                 try {
                     wrapper.handler(envelope.payload);
                 } catch (const std::exception& e) {
                     (void)e;  // Suppress unused variable warning
                     // Log error but continue processing
-                    // In production, this would be logged properly
                 }
             }
         }
@@ -432,8 +454,8 @@ private:
     mutable std::mutex queue_mutex_;
     mutable std::mutex handlers_mutex_;
 
-    std::priority_queue<event_envelope> event_queue_;
-    std::unordered_map<std::type_index, std::vector<event_handler_wrapper>> handlers_;
+    std::deque<event_envelope> event_queue_;
+    std::unordered_map<std::type_index, std::shared_ptr<const std::vector<event_handler_wrapper>>> handlers_;
 
     std::vector<std::thread> workers_;
     std::condition_variable queue_cv_;

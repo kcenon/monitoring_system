@@ -19,6 +19,8 @@
 #include <unordered_map>
 #include <memory>
 #include <atomic>
+#include <functional>
+#include <string_view>
 
 namespace kcenon { namespace monitoring {
 
@@ -54,6 +56,14 @@ public:
     void receive_batch(const std::vector<metric_sample>& samples);
 
     /**
+     * @brief Receive a contiguous range of samples without vector copy
+     *
+     * @param samples Pointer to array of metric samples
+     * @param count Number of samples
+     */
+    void receive_batch(const metric_sample* samples, size_t count);
+
+    /**
      * @brief Get aggregated profile for an operation
      *
      * @param operation_name Name of the operation
@@ -78,6 +88,13 @@ public:
      * @thread_safety Thread-safe. Uses exclusive lock.
      */
     void clear();
+
+    /**
+     * @brief Clear collected data for a single operation
+     * @param operation_name Name of the operation to clear
+     * @return true if the operation existed and was cleared
+     */
+    bool clear_profile(const std::string& operation_name);
 
     /**
      * @brief Get the number of tracked operations
@@ -114,6 +131,13 @@ public:
     stats get_stats() const;
 
 private:
+    struct transparent_string_hash {
+        using is_transparent = void;
+        size_t operator()(std::string_view sv) const noexcept {
+            return std::hash<std::string_view>{}(sv);
+        }
+    };
+
     /**
      * @brief Internal structure for profile data with LRU tracking
      */
@@ -129,8 +153,6 @@ private:
      * @brief Process a single sample into a profile
      *
      * @param sample Metric sample to process
-     *
-     * @note Caller must hold profiles_mutex_ (at least shared lock)
      */
     void process_sample(const metric_sample& sample);
 
@@ -142,7 +164,8 @@ private:
     void evict_lru();
 
     mutable std::shared_mutex profiles_mutex_;
-    std::unordered_map<std::string, std::unique_ptr<profile_data>> profiles_;
+    std::unordered_map<std::string, std::shared_ptr<profile_data>,
+                       transparent_string_hash, std::equal_to<>> profiles_;
     size_t max_profiles_;
 
     // Statistics (atomic for thread-safe updates)

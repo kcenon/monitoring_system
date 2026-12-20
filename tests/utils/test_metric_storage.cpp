@@ -7,10 +7,13 @@
 #include <kcenon/monitoring/utils/metric_types.h>
 #include <kcenon/monitoring/utils/time_series.h>
 #include <kcenon/monitoring/utils/metric_storage.h>
+#include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <random>
+#include <string>
 #include <thread>
 #include <vector>
-#include <random>
 
 using namespace kcenon::monitoring;
 
@@ -448,4 +451,156 @@ TEST_F(MetricStorageTest, MetricStorageCreateWithInvalidConfig) {
 
     auto result = metric_storage::create(config);
     EXPECT_TRUE(result.is_err());
+}
+
+TEST_F(MetricStorageTest, RingBufferStatsCacheLineSeparation) {
+    EXPECT_GE(alignof(ring_buffer_stats), 64u);
+    const size_t writes_offset = offsetof(ring_buffer_stats, total_writes);
+    const size_t reads_offset = offsetof(ring_buffer_stats, total_reads);
+    EXPECT_GE(reads_offset - writes_offset, 64u);
+}
+
+TEST_F(MetricStorageTest, RingBufferConcurrentMPMCPublicationNoTornReads) {
+    struct tagged_payload {
+        uint64_t seq{0};
+        uint64_t checksum{0};
+        std::string label;
+    };
+
+    auto run_mpmc_case = [](bool overwrite_old) {
+        ring_buffer_config cfg;
+        cfg.capacity = 64;
+        cfg.overwrite_old = overwrite_old;
+        cfg.batch_size = 16;
+
+        ring_buffer<tagged_payload> rb(cfg);
+        constexpr int num_producers = 4;
+        constexpr int num_consumers = 4;
+        constexpr uint64_t items_per_producer = 2000;
+
+        std::atomic<bool> producers_done{false};
+        std::atomic<uint64_t> torn_count{0};
+        std::atomic<uint64_t> read_count{0};
+        std::atomic<uint64_t> written_count{0};
+
+        std::vector<std::thread> producers;
+        std::vector<std::thread> consumers;
+
+        for (int p = 0; p < num_producers; ++p) {
+            producers.emplace_back([&, p]() {
+                for (uint64_t i = 1; i <= items_per_producer; ++i) {
+                    const uint64_t id = static_cast<uint64_t>(p) * 100000ULL + i;
+                    tagged_payload item{id, id ^ 0xA5A55A5AULL, "item_" + std::to_string(id)};
+                    while (rb.write(std::move(item)).is_err()) {
+                        if (overwrite_old) {
+                            break;
+                        }
+                        item = tagged_payload{id, id ^ 0xA5A55A5AULL, "item_" + std::to_string(id)};
+                        std::this_thread::yield();
+                    }
+                    written_count.fetch_add(1, std::memory_order_relaxed);
+                }
+            });
+        }
+
+        for (int c = 0; c < num_consumers; ++c) {
+            consumers.emplace_back([&]() {
+                tagged_payload out;
+                while (!producers_done.load(std::memory_order_acquire) || !rb.empty()) {
+                    if (rb.read(out).is_ok()) {
+                        if (out.seq == 0 ||
+                            out.checksum != (out.seq ^ 0xA5A55A5AULL) ||
+                            out.label != "item_" + std::to_string(out.seq)) {
+                            torn_count.fetch_add(1, std::memory_order_relaxed);
+                        }
+                        read_count.fetch_add(1, std::memory_order_relaxed);
+                    } else {
+                        std::this_thread::yield();
+                    }
+                }
+            });
+        }
+
+        for (auto& p : producers) {
+            p.join();
+        }
+        producers_done.store(true, std::memory_order_release);
+        for (auto& c : consumers) {
+            c.join();
+        }
+
+        EXPECT_EQ(torn_count.load(), 0u);
+        if (!overwrite_old) {
+            EXPECT_EQ(read_count.load(), static_cast<uint64_t>(num_producers) * items_per_producer);
+        } else {
+            EXPECT_GT(read_count.load(), 0u);
+        }
+    };
+
+    run_mpmc_case(false);
+    run_mpmc_case(true);
+}
+
+TEST_F(MetricStorageTest, MetricStorageFlushDrainsMoreThan64Items) {
+    metric_storage_config config;
+    config.ring_buffer_capacity = 1024;
+    config.max_metrics = 1000;
+    config.time_series_max_points = 1000;
+    config.enable_background_processing = false;
+
+    metric_storage storage(config);
+
+    constexpr int total_metrics = 500;
+    for (int i = 0; i < total_metrics; ++i) {
+        ASSERT_TRUE(storage.store_metric("drain_metric_" + std::to_string(i),
+                                         static_cast<double>(i)).is_ok());
+    }
+
+    // A single flush() call must drain all 500 buffered metrics (not cap at 64)
+    storage.flush();
+
+    EXPECT_EQ(storage.series_count(), static_cast<size_t>(total_metrics));
+    for (int i = 0; i < total_metrics; ++i) {
+        auto latest = storage.get_latest_value("drain_metric_" + std::to_string(i));
+        ASSERT_TRUE(latest.is_ok()) << "Missing series drain_metric_" << i;
+        EXPECT_DOUBLE_EQ(latest.value(), static_cast<double>(i));
+    }
+
+    // Repeated flushes should reuse the member buffer safely with 0 extra items
+    storage.flush();
+    EXPECT_EQ(storage.get_stats().flush_count.load(), 1u);
+}
+
+TEST_F(MetricStorageTest, TimeSeriesQueryTwoPointerSweepSparseAndDense) {
+    time_series_config config;
+    config.max_points = 10000;
+    config.retention_period = std::chrono::seconds(7200);
+    config.enable_compression = false;
+
+    auto series_res = time_series::create("sweep_series", config);
+    ASSERT_TRUE(series_res.is_ok());
+    auto& series = series_res.value();
+
+    const auto base_time = std::chrono::system_clock::now() - std::chrono::minutes(30);
+
+    // Sparse points across 1 hour with 1ms query step (would be 3.6M iterations if scanned per step)
+    series->add_point(10.0, base_time + std::chrono::seconds(5));
+    series->add_point(20.0, base_time + std::chrono::seconds(5) + std::chrono::microseconds(200));
+    series->add_point(50.0, base_time + std::chrono::seconds(1500));
+    series->add_point(99.0, base_time + std::chrono::seconds(3600));  // Exactly at end_time (excluded)
+
+    time_series_query sparse_query(
+        base_time,
+        base_time + std::chrono::seconds(3600),
+        std::chrono::milliseconds(1));
+
+    auto sparse_res = series->query(sparse_query);
+    ASSERT_TRUE(sparse_res.is_ok());
+    const auto& agg = sparse_res.value();
+    ASSERT_EQ(agg.points.size(), 2u);
+    EXPECT_EQ(agg.total_samples, 3u);
+    EXPECT_DOUBLE_EQ(agg.points[0].value, 15.0);
+    EXPECT_EQ(agg.points[0].sample_count, 2u);
+    EXPECT_DOUBLE_EQ(agg.points[1].value, 50.0);
+    EXPECT_EQ(agg.points[1].sample_count, 1u);
 }

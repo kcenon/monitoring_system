@@ -16,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <future>
 #include <thread>
 
 using namespace kcenon::monitoring;
@@ -364,4 +365,95 @@ TEST_F(EventBusTest, ConcurrentPublishing) {
 
     // Unsubscribe before local variables are destroyed
     bus->unsubscribe_event(token.value());
+}
+
+TEST_F(EventBusTest, ReentrantSubscribeUnsubscribeInCallbackDoesNotDeadlock) {
+    std::atomic<bool> reentrant_done{false};
+    std::atomic<bool> second_callback_fired{false};
+    std::mutex mtx;
+    std::condition_variable cv;
+    subscription_token secondary_token(typeid(health_check_event), 0);
+
+    auto primary_token = bus->subscribe_event<health_check_event>(
+        [&](const health_check_event& event) {
+            if (event.get_component() == "trigger_reentrant") {
+                auto sub_res = bus->subscribe_event<health_check_event>(
+                    [&](const health_check_event& inner) {
+                        if (inner.get_component() == "after_reentrant") {
+                            second_callback_fired.store(true, std::memory_order_release);
+                            cv.notify_all();
+                        }
+                    });
+                if (sub_res.is_ok()) {
+                    secondary_token = sub_res.value();
+                }
+                reentrant_done.store(true, std::memory_order_release);
+                cv.notify_all();
+            }
+        });
+    ASSERT_TRUE(primary_token.is_ok());
+
+    std::vector<health_check_event::health_check_result> empty_results;
+    ASSERT_TRUE(bus->publish_event(health_check_event("trigger_reentrant", empty_results)).is_ok());
+
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, 5s, [&] { return reentrant_done.load(std::memory_order_acquire); }));
+    }
+
+    ASSERT_TRUE(bus->publish_event(health_check_event("after_reentrant", empty_results)).is_ok());
+
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, 5s, [&] { return second_callback_fired.load(std::memory_order_acquire); }));
+    }
+
+    bus->stop();
+    bus->unsubscribe_event(primary_token.value());
+    bus->unsubscribe_event(secondary_token);
+}
+
+TEST_F(EventBusTest, ConcurrentWorkersDoNotSerializeOnHandlersMutex) {
+    std::atomic<bool> first_entered{false};
+    std::atomic<bool> second_entered{false};
+    std::promise<void> release_first;
+    std::shared_future<void> release_future = release_first.get_future().share();
+
+    auto token = bus->subscribe_event<health_check_event>(
+        [&](const health_check_event& event) {
+            if (event.get_component() == "first") {
+                first_entered.store(true, std::memory_order_release);
+                release_future.wait_for(5s);
+            } else if (event.get_component() == "second") {
+                second_entered.store(true, std::memory_order_release);
+            }
+        });
+    ASSERT_TRUE(token.is_ok());
+
+    std::vector<health_check_event::health_check_result> empty_results;
+    ASSERT_TRUE(bus->publish_event(health_check_event("first", empty_results)).is_ok());
+
+    // Wait until worker 1 is inside the callback for "first"
+    auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (!first_entered.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(first_entered.load(std::memory_order_acquire));
+
+    // Worker 2 must be able to dispatch "second" while worker 1 is blocked inside callback
+    ASSERT_TRUE(bus->publish_event(health_check_event("second", empty_results)).is_ok());
+
+    deadline = std::chrono::steady_clock::now() + 5s;
+    while (!second_entered.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    const bool parallel_dispatch = second_entered.load(std::memory_order_acquire);
+
+    release_first.set_value();
+    bus->stop();
+    bus->unsubscribe_event(token.value());
+
+    EXPECT_TRUE(parallel_dispatch);
 }

@@ -24,6 +24,7 @@
 #include <shared_mutex>
 #include <unordered_map>
 #include <atomic>
+#include <condition_variable>
 #include <vector>
 #include <thread>
 
@@ -109,7 +110,13 @@ private:
     // Metric name to hash mapping for fast lookup
     std::unordered_map<uint32_t, std::string> hash_to_name_;
 
+    // Reusable flush buffer protected by flush_mutex_
+    mutable std::mutex flush_mutex_;
+    std::vector<compact_metric_value> flush_buffer_;
+
     // Background processing
+    std::mutex bg_mutex_;
+    std::condition_variable bg_cv_;
     std::atomic<bool> running_{false};
     std::thread background_thread_;
 
@@ -117,11 +124,16 @@ private:
      * @brief Background processing loop
      */
     void background_processor() {
+        std::unique_lock<std::mutex> lock(bg_mutex_);
         while (running_.load(std::memory_order_acquire)) {
-            std::this_thread::sleep_for(config_.flush_interval);
-            if (running_.load(std::memory_order_acquire)) {
-                flush();
+            if (bg_cv_.wait_for(lock, config_.flush_interval, [this] {
+                    return !running_.load(std::memory_order_acquire);
+                })) {
+                break;
             }
+            lock.unlock();
+            flush();
+            lock.lock();
         }
     }
 
@@ -163,9 +175,9 @@ private:
         ring_buffer_config rb_config;
         rb_config.capacity = config_.ring_buffer_capacity;
         rb_config.overwrite_old = true;
-        rb_config.batch_size = (std::min)(rb_config.capacity / 2, size_t(64));
-        if (rb_config.batch_size == 0) rb_config.batch_size = 1;
+        rb_config.batch_size = (std::max)(size_t(1), rb_config.capacity / 2);
         incoming_buffer_ = std::make_unique<ring_buffer<compact_metric_value>>(rb_config);
+        flush_buffer_.reserve(config_.ring_buffer_capacity);
 
         if (config_.enable_background_processing) {
             running_.store(true, std::memory_order_release);
@@ -226,7 +238,11 @@ public:
      */
     ~metric_storage() {
         if (running_.load(std::memory_order_acquire)) {
-            running_.store(false, std::memory_order_release);
+            {
+                std::lock_guard<std::mutex> lock(bg_mutex_);
+                running_.store(false, std::memory_order_release);
+            }
+            bg_cv_.notify_all();
             if (background_thread_.joinable()) {
                 background_thread_.join();
             }
@@ -284,29 +300,50 @@ public:
      * @return Number of metrics successfully stored
      */
     size_t store_metrics_batch(const metric_batch& batch) {
+        if (batch.metrics.empty()) {
+            return 0;
+        }
+
         size_t stored = 0;
+        size_t dropped = 0;
+
+        // Acquire shared_lock once for the entire batch instead of per-item locking
+        std::shared_lock<std::shared_mutex> rlock(mutex_);
+
+        uint32_t last_hash = 0;
+        bool has_last = false;
+        bool last_found = false;
 
         for (const auto& metric : batch.metrics) {
             // Enforce cardinality cap on the batch path too: only accept metrics
             // whose name_hash is already registered in hash_to_name_. Unregistered
             // hashes cannot be materialized during flush() and would otherwise
             // evict known metrics from the ring buffer and inflate stored counts.
-            {
-                std::shared_lock<std::shared_mutex> rlock(mutex_);
-                if (hash_to_name_.find(metric.metadata.name_hash) == hash_to_name_.end()) {
-                    stats_.total_metrics_dropped.fetch_add(1, std::memory_order_relaxed);
-                    continue;
-                }
+            if (!has_last || metric.metadata.name_hash != last_hash) {
+                last_hash = metric.metadata.name_hash;
+                last_found = (hash_to_name_.find(last_hash) != hash_to_name_.end());
+                has_last = true;
+            }
+
+            if (!last_found) {
+                ++dropped;
+                continue;
             }
 
             compact_metric_value copy = metric;
             auto result = incoming_buffer_->write(std::move(copy));
             if (result.is_ok()) {
-                stored++;
-                stats_.total_metrics_stored.fetch_add(1, std::memory_order_relaxed);
+                ++stored;
             } else {
-                stats_.total_metrics_dropped.fetch_add(1, std::memory_order_relaxed);
+                ++dropped;
             }
+        }
+
+        if (stored > 0) {
+            stats_.total_metrics_stored.fetch_add(stored, std::memory_order_relaxed);
+        }
+        if (dropped > 0) {
+            stats_.total_metrics_dropped.fetch_add(dropped, std::memory_order_relaxed);
         }
 
         return stored;
@@ -316,19 +353,24 @@ public:
      * @brief Flush buffered metrics to time series
      */
     void flush() {
-        std::vector<compact_metric_value> flushed_metrics;
-        flushed_metrics.reserve(config_.ring_buffer_capacity);
+        std::lock_guard<std::mutex> flush_lock(flush_mutex_);
+        flush_buffer_.clear();
 
-        // Read all available metrics from buffer
-        incoming_buffer_->read_batch(flushed_metrics, config_.ring_buffer_capacity);
+        // Drain the ring buffer cleanly using reusable member buffer
+        while (flush_buffer_.size() < config_.ring_buffer_capacity) {
+            const size_t remaining = config_.ring_buffer_capacity - flush_buffer_.size();
+            if (incoming_buffer_->read_batch(flush_buffer_, remaining) == 0) {
+                break;
+            }
+        }
 
-        if (flushed_metrics.empty()) {
+        if (flush_buffer_.empty()) {
             return;
         }
 
         std::unique_lock<std::shared_mutex> lock(mutex_);
 
-        for (auto& metric : flushed_metrics) {
+        for (auto& metric : flush_buffer_) {
             // Find metric name from hash
             auto name_it = hash_to_name_.find(metric.metadata.name_hash);
             if (name_it == hash_to_name_.end()) {
@@ -422,7 +464,9 @@ public:
      * @brief Clear all stored metrics
      */
     void clear() {
+        std::lock_guard<std::mutex> flush_lock(flush_mutex_);
         std::unique_lock<std::shared_mutex> lock(mutex_);
+        flush_buffer_.clear();
         incoming_buffer_->clear();
         time_series_map_.clear();
         hash_to_name_.clear();
