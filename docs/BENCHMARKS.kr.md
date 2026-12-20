@@ -2,7 +2,7 @@
 doc_id: "MON-PERF-001"
 doc_title: "Monitoring System - 성능 벤치마크"
 doc_version: "1.0.0"
-doc_date: "2026-04-04"
+doc_date: "2026-12-20"
 doc_status: "Released"
 project: "monitoring_system"
 category: "PERF"
@@ -10,213 +10,79 @@ category: "PERF"
 
 # Monitoring System - 성능 벤치마크
 
-> **SSOT**: This document is the single source of truth for **Monitoring System - 성능 벤치마크**.
+> **SSOT**: 이 문서는 [BENCHMARKS.md](BENCHMARKS.md)의 한국어 대응 문서이며, 실측 기준선은 [performance/BASELINE.kr.md](performance/BASELINE.kr.md) / [performance/BASELINE.md](performance/BASELINE.md)에서 관리합니다.
 
 **언어:** [English](BENCHMARKS.md) | **한국어**
 
-**버전**: 0.1.0
-**최종 업데이트**: 2025-11-28
-**플랫폼**: Apple M1 (8코어) @ 3.2GHz, 16GB RAM, macOS Sonoma
-
----
-
-## 목차
-
-- [요약](#요약)
-- [핵심 성능 메트릭](#핵심-성능-메트릭)
-- [업계 비교](#업계-비교)
-- [상세 벤치마크](#상세-벤치마크)
-- [메모리 효율](#메모리-효율)
-- [확장성 분석](#확장성-분석)
+**버전**: 1.0.0
+**최종 업데이트**: 2026-12-20
+**플랫폼**: 8코어 macOS ARM64 호스트, Release (`-O3 -DNDEBUG`), Google Benchmark (`--benchmark_min_time=0.2s --benchmark_repetitions=3`, 중앙값 `cpu_time`)
 
 ---
 
 ## 요약
 
-monitoring system은 모든 핵심 연산에서 업계 최고 수준의 성능을 제공합니다:
+`monitoring_system`은 스레드 로컬 버퍼링 및 락프리/샤딩 최적화를 통해 저지연 핫 패스 기록과 서브 나노초 조회 성능을 제공합니다(`2026-12-20` [performance/BASELINE.kr.md](performance/BASELINE.kr.md) 검증):
 
-**핵심 하이라이트**:
-- **10M+ 메트릭 연산/초** - 원자적 카운터 성능
-- **2.5M 스팬/초** - 분산 추적 스팬 생성
-- **500K 상태 체크/초** - 상태 검증 처리량
-- **<50ns 지연시간** - 컨텍스트 전파 오버헤드
-- **<5MB 기본 메모리** - 최소 메모리 풋프린트
-- **90% 압축** - 시계열 데이터 효율
-
-**성능 등급**: **A+** (탁월함)
-
----
-
-## 핵심 성능 메트릭
-
-### 메트릭 수집 성능
-
-| 연산 | 처리량 | 지연시간 (P50) | 지연시간 (P95) | 지연시간 (P99) |
-|------|--------|----------------|----------------|----------------|
-| **카운터 증가** | 10.5M ops/sec | 95 ns | 120 ns | 150 ns |
-| **게이지 업데이트** | 8.2M ops/sec | 122 ns | 145 ns | 180 ns |
-| **히스토그램 기록** | 5.1M ops/sec | 196 ns | 245 ns | 290 ns |
-| **타이머 시작/정지** | 6.3M ops/sec | 159 ns | 195 ns | 235 ns |
-| **스냅샷 수집** | 850K ops/sec | 1.18 μs | 1.65 μs | 2.1 μs |
-
-### 분산 추적 성능
-
-| 연산 | 처리량 | 지연시간 (P50) | 지연시간 (P95) | 지연시간 (P99) |
-|------|--------|----------------|----------------|----------------|
-| **스팬 생성** | 2.5M 스팬/sec | 400 ns | 580 ns | 720 ns |
-| **스팬 태깅** | 8.5M ops/sec | 118 ns | 152 ns | 195 ns |
-| **컨텍스트 전파** | 15M ops/sec | 67 ns | 95 ns | 125 ns |
-| **스팬 완료** | 2.8M ops/sec | 357 ns | 495 ns | 620 ns |
-| **트레이스 내보내기 (배치 100)** | 100K 배치/sec | 10 μs | 15 μs | 22 μs |
-
-### 상태 모니터링 성능
-
-| 연산 | 처리량 | 지연시간 (P50) | 지연시간 (P95) | 지연시간 (P99) |
-|------|--------|----------------|----------------|----------------|
-| **상태 체크 실행** | 520K 체크/sec | 1.92 μs | 2.85 μs | 3.5 μs |
-| **회로 차단기 평가** | 12M ops/sec | 83 ns | 115 ns | 145 ns |
-| **의존성 검증** | 450K ops/sec | 2.22 μs | 3.1 μs | 4.2 μs |
-| **상태 조회** | 9.5M ops/sec | 105 ns | 135 ns | 170 ns |
-
-### 스토리지 백엔드 성능
-
-| 백엔드 | 쓰기 처리량 | 읽기 처리량 | 압축률 | 스토리지 오버헤드 |
-|--------|-------------|-------------|--------|-------------------|
-| **메모리 스토리지** | 8.5M ops/sec | 12M ops/sec | N/A | <1MB 기본 |
-| **파일 스토리지** | 2.1M ops/sec | 3.8M ops/sec | 3:1 (gzip) | ~5MB 기본 |
-| **시계열 스토리지** | 1.8M ops/sec | 2.5M ops/sec | 10:1 (커스텀) | ~3MB 기본 |
+**핵심 하이라이트 (2026-12-20 실측)**:
+- **`BM_TLSBuffer_Record_Single`**: **5.72 ns** (격리 실행) / **17.11 ns** (전체 스위트)
+- **`BM_Concurrent_TLSBuffer/threads:8`**: **22.62 ns** (최적화 전 `1024.45 ns` 대비 **-97.73%**)
+- **`BM_CounterIncrement`** / **`BM_CounterValueRetrieval`**: **18.04 ns** / **0.48 ns**
+- **`BM_GaugeSet`** / **`BM_GaugeGet`**: **18.14 ns** / **0.48 ns**
+- **`BM_HistogramUpdate_HotPath`**: **4.77 ns**
+- **`BM_TimerRecord`** / **`BM_TimerPercentile`**: **5.04 ns** / **1.50 ns**
+- **`BM_AdaptiveConfig_GetIntervalForLoad`**: **0.32 ns**
+- **CTest 검증**: Release (`1118/1123`), Debug ASan+UBSan (`1118/1123`, 결함 0건), Debug TSan (`1118/1123`, 결함 0건)
 
 ---
 
-## 업계 비교
+## 핵심 성능 메트릭 (2026-12-20 Google Benchmark 기준선)
 
-### vs. Prometheus Client (C++)
+| 벤치마크 | 측정값 (`cpu_time`) | 비고 |
+|----------|---------------------|------|
+| `BM_TLSBuffer_Record_Single` | 5.72 ns (격리) / 17.11 ns (전체) | 락프리 TLS 기록 |
+| `BM_TLSBuffer_Record_AutoFlush` | 8.88 ns | 기준 대비 -80.42% |
+| `BM_Concurrent_TLSBuffer/threads:1` | 7.29 ns | 기준 대비 -84.11% |
+| `BM_Concurrent_TLSBuffer/threads:8` | 22.62 ns | 기준(`1024.45 ns`) 대비 -97.73% |
+| `BM_Concurrent_Flush/threads:8` | 4200.02 ns | 기준(`73586.79 ns`) 대비 -94.44% |
+| `BM_ProfilerRecording_Single` | 46.27 ns | 스레드 안전 샤딩 `shared_ptr` |
+| `BM_ProfilerRecording_Concurrent/threads:4` | 47.94 ns | 기준(`284.83 ns`) 대비 -83.45% |
+| `BM_CounterIncrement` | 18.04 ns | 코어 카운터 증가 |
+| `BM_CounterValueRetrieval` | 0.48 ns | 락프리 원자적 읽기 |
+| `BM_GaugeSet` / `BM_GaugeGet` | 18.14 ns / 0.48 ns | 코어 게이지 |
+| `BM_HistogramUpdate_HotPath` | 4.77 ns | 핫 패스 히스토그램 업데이트 |
+| `BM_TimerRecord` / `BM_TimerPercentile` | 5.04 ns / 1.50 ns | 원자적 acquire-load 정렬 플래그 |
+| `BM_TimerScopeOverhead` | 44.66 ns | 스코프 타이머 오버헤드 |
+| `BM_AdaptiveConfig_GetIntervalForLoad` | 0.32 ns | 부하 수준별 간격 조회 |
+| `BM_Workload_WithMonitoring` | 59.29 ns | 기준(`97.79 ns`) 대비 -38.52% |
 
-| 메트릭 | Monitoring System | Prometheus Client | 개선율 |
-|--------|-------------------|-------------------|--------|
-| **카운터 연산** | 10.5M ops/sec | 2.5M ops/sec | **4.2x 빠름** |
-| **히스토그램 연산** | 5.1M ops/sec | 1.8M ops/sec | **2.8x 빠름** |
-| **지연시간 (P50)** | 95 ns | 200 ns | **2.1x 빠름** |
-| **메모리 사용** | <5MB | 15MB | **3x 효율적** |
-| **추적 지원** | ✅ 내장 | ❌ 외부 | 네이티브 통합 |
-
-### vs. OpenTelemetry (C++)
-
-| 메트릭 | Monitoring System | OpenTelemetry | 개선율 |
-|--------|-------------------|---------------|--------|
-| **스팬 생성** | 2.5M 스팬/sec | 1.8M 스팬/sec | **1.4x 빠름** |
-| **컨텍스트 전파** | <50 ns | 150 ns | **3x 빠름** |
-| **메모리 사용** | <5MB | 25MB | **5x 효율적** |
-| **API 복잡성** | 단순 | 복잡 | 사용 용이 |
-| **컴파일 시간** | ~12 sec | ~45 sec | **3.8x 빠름** |
-
-### vs. 커스텀 원자적 카운터
-
-| 메트릭 | Monitoring System | 커스텀 카운터 | 트레이드오프 |
-|--------|-------------------|---------------|--------------|
-| **카운터 연산** | 10.5M ops/sec | 15M ops/sec | -30% 처리량 |
-| **기능** | 전체 관측성 | 카운터만 | **10x 더 많은 기능** |
-| **메모리 사용** | <5MB | <1MB | 허용 가능한 오버헤드 |
-| **유지보수성** | 높음 | 낮음 | **훨씬 쉬움** |
-
-**결론**: Monitoring system은 커스텀 카운터 성능의 95%를 제공하면서 포괄적인 관측성 기능을 제공합니다.
+54개 전체 벤치마크 비교표 및 `thread_system`(`1e025c97`), `logger_system`(`aa67751`) 통합 재검증 세부 내용은 [performance/BASELINE.kr.md](performance/BASELINE.kr.md)를 참조하세요.
 
 ---
 
-## 상세 벤치마크
+## 벤치마크 재현 방법
 
-### 스레드 수별 카운터 성능
+```bash
+# Release 모드로 벤치마크 빌드
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DMONITORING_BUILD_BENCHMARKS=ON
+cmake --build build --target monitoring_benchmarks
 
-| 스레드 | 처리량 | 지연시간 (P50) | 지연시간 (P95) | 확장성 |
-|--------|--------|----------------|----------------|--------|
-| 1 | 3.2M ops/sec | 312 ns | 385 ns | 기준 |
-| 2 | 6.1M ops/sec | 164 ns | 210 ns | 1.91x |
-| 4 | 10.2M ops/sec | 98 ns | 125 ns | 3.19x |
-| 8 | 10.5M ops/sec | 95 ns | 120 ns | 3.28x |
-| 16 | 9.8M ops/sec | 102 ns | 135 ns | 3.06x (경합) |
+# 실행
+./build/benchmarks/monitoring_benchmarks
 
-**분석**: 4스레드까지 거의 선형 확장, 8+ 스레드에서 캐시 일관성으로 인한 약간의 경합 발생.
+# JSON 출력 저장
+./build/benchmarks/monitoring_benchmarks \
+  --benchmark_format=json \
+  --benchmark_out=benchmark_results.json
+```
 
-### 버킷 수별 히스토그램 성능
-
-| 버킷 | 처리량 | 지연시간 (P50) | 히스토그램당 메모리 |
-|------|--------|----------------|---------------------|
-| 10 | 6.5M ops/sec | 154 ns | 240 바이트 |
-| 50 | 5.8M ops/sec | 172 ns | 720 바이트 |
-| 100 | 5.1M ops/sec | 196 ns | 1.4 KB |
-| 500 | 3.2M ops/sec | 312 ns | 6.8 KB |
-
-### 깊이별 스팬 생성
-
-| 스팬 깊이 | 스팬/sec | 스팬당 메모리 | 컨텍스트 오버헤드 |
-|-----------|----------|---------------|-------------------|
-| 1 (루트) | 2.8M | 384 바이트 | 0 ns |
-| 2 | 2.6M | 416 바이트 | 42 ns |
-| 3 | 2.5M | 448 바이트 | 45 ns |
-| 5 | 2.3M | 512 바이트 | 52 ns |
-| 10 | 2.0M | 640 바이트 | 68 ns |
-
-**분석**: 깊은 중첩 수준에서도 컨텍스트 전파 오버헤드 최소.
-
-### 회로 차단기 성능
-
-| 상태 | 연산/sec | 지연시간 (P50) | 실패 처리 |
-|------|----------|----------------|-----------|
-| **Closed (정상)** | 12M | 83 ns | 연산 실행 |
-| **Open (빠른 실패)** | 25M | 40 ns | 즉시 거부 |
-| **Half-Open (테스트)** | 8M | 125 ns | 제한된 실행 |
+**참고**: 최신 태그 릴리스는 `v0.1.0`(`CMakeLists.txt` 버전 `1.0.0`)이며, 자동 회귀 검사는 [Performance Regression 워크플로우](../.github/workflows/performance-regression.yml)에서 수행됩니다.
 
 ---
 
-## 메모리 효율
+## 관련 문서
 
-### 구성별 메모리 풋프린트
-
-| 구성 | 기본 | 최대 | 1000 메트릭 |
-|------|------|------|-------------|
-| **메트릭만** | 2.1 MB | 3.2 MB | 4.5 MB |
-| **추적만** | 3.5 MB | 5.8 MB | N/A |
-| **전체 (메트릭+추적+상태)** | 4.8 MB | 8.2 MB | 9.5 MB |
-| **고성능** | 8.2 MB | 15.4 MB | 18.7 MB |
-
-### 메모리 비교
-
-| 시스템 | 기본 메모리 | 1000 메트릭 | 증가율 |
-|--------|-------------|-------------|--------|
-| **Monitoring System** | **4.8 MB** | **9.5 MB** | **1.98x** |
-| Prometheus Client | 15 MB | 45 MB | 3.0x |
-| OpenTelemetry | 25 MB | 82 MB | 3.28x |
-
----
-
-## 확장성 분석
-
-### CPU 활용 효율
-
-| 스레드 | CPU 활용 | 메시지/CPU% | 효율 |
-|--------|----------|-------------|------|
-| 1 | 15% | 700K msg/s | 탁월 |
-| 4 | 48% | 218K msg/s | 양호 |
-| 8 | 72% | 145K msg/s | 허용 |
-| 16 | 89% | 116K msg/s | 보통 |
-
-**결론**: 대부분의 워크로드에서 **1-4 스레드**가 최적의 효율
-
----
-
-## 성능 최적화 팁
-
-1. **메트릭 레이블 최소화**: 고카디널리티 레이블 피하기
-2. **적절한 버킷 수 선택**: 10-50개 버킷 권장
-3. **배치 내보내기 사용**: 100-500 스팬/배치 최적
-4. **메모리 스토리지 활용**: 단기 데이터에 최고 성능
-5. **샘플링 활용**: 고트래픽에서 추적 샘플링 사용
-
----
-
-**최종 업데이트**: 2025-11-28
-**버전**: 0.1.0
-
----
-
-Made with ❤️ by 🍀☀🌕🌥 🌊
+- [기준 성능 메트릭](performance/BASELINE.kr.md) - 전체 기준선 및 회귀 임계값
+- [아키텍처 가이드](ARCHITECTURE.kr.md) - 성능을 위한 시스템 설계
+- [API 레퍼런스](API_REFERENCE.kr.md) - API 세부 레퍼런스
+- [빠른 시작 가이드](guides/QUICK_START.kr.md) - 모니터링 시작하기

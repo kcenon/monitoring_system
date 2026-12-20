@@ -12,7 +12,7 @@ category: "INTR"
 
 > **SSOT**: This document is the single source of truth for **Distributed Tracing Deep Dive Guide**.
 
-> **Version**: 0.4.0.0
+> **Version**: 1.0.0
 > **Module**: `kcenon::monitoring::tracing`, `kcenon::monitoring::exporters`
 > **Audience**: Developers implementing distributed tracing across services
 
@@ -34,48 +34,13 @@ category: "INTR"
 
 ## 1. Architecture Overview
 
-The distributed tracing framework tracks requests as they flow across services and components. It provides span-based instrumentation with export capabilities to Jaeger, Zipkin, and OTLP backends.
+The distributed tracing framework tracks requests as they flow across services and components. It provides span-based instrumentation with export capabilities to Jaeger, Zipkin, and OTLP backends (including zero-dependency wire encoders in `include/kcenon/monitoring/exporters/internal/`).
 
-```
-┌──────────────────────────────────────────────────────────────────────────┐
-│                        Application Code                                  │
-│                                                                          │
-│   TRACE_SPAN("operation")    tracer.start_span()    span_builder        │
-│         │                          │                       │             │
-└─────────┼──────────────────────────┼───────────────────────┼─────────────┘
-          │                          │                       │
-          ▼                          ▼                       ▼
-┌──────────────────────────────────────────────────────────────────────────┐
-│                      distributed_tracer                                  │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌─────────────┐ │
-│  │ Span Mgmt    │  │   Context    │  │  Thread-     │  │   Export    │ │
-│  │ start/finish │  │ Propagation  │  │  Local       │  │   Queue     │ │
-│  │ parent/child │  │ inject/      │  │  Storage     │  │   (batch)   │ │
-│  │              │  │ extract      │  │              │  │             │ │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────┬──────┘ │
-└───────────────────────────────────────────────────────────────┼────────┘
-                                                                │
-          ┌─────────────────────────────────────────────────────┤
-          │                                                     │
-          ▼                                                     ▼
-┌──────────────────┐  ┌──────────────────┐  ┌──────────────────────────┐
-│ trace_context    │  │ thread_context   │  │ trace_exporter_interface │
-│ ┌──────────────┐ │  │ ┌──────────────┐ │  │ ┌──────────────────────┐ │
-│ │ W3C          │ │  │ │ request_id   │ │  │ │  jaeger_exporter     │ │
-│ │ traceparent  │ │  │ │ correlation  │ │  │ ├──────────────────────┤ │
-│ │ tracestate   │ │  │ │ span_id      │ │  │ │  zipkin_exporter     │ │
-│ │ baggage      │ │  │ │ trace_id     │ │  │ ├──────────────────────┤ │
-│ └──────────────┘ │  │ │ tags         │ │  │ │  otlp_exporter       │ │
-└──────────────────┘  │ └──────────────┘ │  │ └──────────────────────┘ │
-                      └──────────────────┘  └──────────────────────────┘
-                                                        │
-                                              ┌─────────┴─────────┐
-                                              │                   │
-                                              ▼                   ▼
-                                     ┌──────────────┐   ┌──────────────┐
-                                     │http_transport │   │grpc_transport│
-                                     └──────────────┘   └──────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/distributed-tracing-flow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="../assets/diagrams/distributed-tracing-flow.svg">
+  <img src="../assets/diagrams/distributed-tracing-flow.svg" alt="Distributed tracing flow from span instrumentation and context propagation through zero-dependency wire encoders to network transports">
+</picture>
 
 ### Key Components
 

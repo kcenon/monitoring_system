@@ -18,8 +18,8 @@ category: "INTR"
 
 This guide explains how to use OpenTelemetry Collector as a sidecar to enable OTLP gRPC transport functionality while monitoring_system's native gRPC support is under development.
 
-**Version:** 0.2.0.0
-**Last Updated:** 2025-01-09
+**Version:** 1.0.0
+**Last Updated:** 2026-12-20
 
 ---
 

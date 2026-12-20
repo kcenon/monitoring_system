@@ -13,11 +13,11 @@
 
 `monitoring_system`은 [kcenon](https://github.com/kcenon) 에코시스템의 C++20 관측성(Observability) 라이브러리입니다. 카디널리티 상한이 적용된 메트릭 수집(`#729`, `#732`), 분산 추적(W3C Trace Context / OpenTelemetry 내보내기), 헬스 모니터링, 알림 및 신뢰성 패턴(서킷 브레이커, 재시도)을 `Result<T>` 기반 오류 처리로 제공합니다.
 
-벤치마크 스위트 및 측정 방법론은 [docs/BENCHMARKS.kr.md](docs/BENCHMARKS.kr.md)에서, 컬렉터 구현 현황은 [docs/SUPPORT_STATUS.md](docs/SUPPORT_STATUS.md)에서 관리합니다.
+벤치마크 스위트, 기준 성능 측정치 및 방법론은 [docs/BENCHMARKS.kr.md](docs/BENCHMARKS.kr.md) 및 [docs/performance/BASELINE.kr.md](docs/performance/BASELINE.kr.md)에서, 컬렉터 구현 현황은 [docs/SUPPORT_STATUS.md](docs/SUPPORT_STATUS.md)에서 관리합니다.
 
 ## 주요 기능
 
-- **메트릭 및 컬렉터**: 플러그형 컬렉터 팩토리(`collector_factory`), 시스템/CPU/메모리/디스크/네트워크 컬렉터, `create()` 팩토리 및 카디널리티 제한이 적용된 링 버퍼/시계열 저장소, 선택적 하드웨어/컨테이너 플러그인.
+- **메트릭 및 컬렉터**: 플러그형 컬렉터 팩토리(`metric_factory`), 시스템/CPU/메모리/디스크/네트워크 컬렉터, `create()` 팩토리 및 카디널리티 제한이 적용된 링 버퍼/시계열 저장소, 선택적 하드웨어/컨테이너 플러그인.
 - **분산 추적**: `distributed_tracer`(`global_tracer()`) 기반 W3C `traceparent` 컨텍스트 전파, 스팬 수명 주기 관리 및 선택적 OTLP/gRPC 내보내기(`MONITORING_WITH_GRPC=ON`).
 - **헬스 및 신뢰성**: `health_monitor`, 알림 규칙 평가, 서킷 브레이커 및 `common_system` `IMonitor` 어댑터(`make_monitor_adapter()`가 `Result<std::shared_ptr<IMonitor>>` 반환).
 - **Zero-Asio 네트워크 전송**: `network_system` v1.0.0 파사드 기반 전송으로 이전 완료(`#727`).
@@ -119,19 +119,17 @@ int main() {
 | `MONITORING_ENABLE_MODULES` | `OFF` | 실험적 C++20 모듈 타깃(`kcenon::monitoring_modules`) 빌드 |
 | `MONITORING_BUILD_HARDWARE_PLUGIN` | `OFF` | 하드웨어 모니터링 플러그인(`kcenon::monitoring_hardware_plugin`) 빌드 |
 | `MONITORING_BUILD_CONTAINER_PLUGIN` | `OFF` | 컨테이너 모니터링 플러그인(`kcenon::monitoring_container_plugin`) 빌드 |
-| `MONITORING_ENABLE_ASAN` / `TSAN` / `UBSAN` | `OFF` | 새니타이저 계측 활성화 |
+| `MONITORING_ENABLE_ASAN` / `MONITORING_ENABLE_TSAN` / `MONITORING_ENABLE_UBSAN` | `OFF` | 새니타이저 계측 활성화 (ASan과 TSan은 동시 활성화 불가) |
 
 ## 에코시스템 통합
 
 `monitoring_system`은 14개 저장소 kcenon C++20 에코시스템의 **Tier 3**에 위치합니다. `common_system`(Tier 0)과 `thread_system`(Tier 1)을 필수로 의존하며, `logger_system`(Tier 2) 및 `network_system`(Tier 4)과 선택적으로 연동합니다. 하위 선택 소비자로 `database_system`, `messaging_system`, `pacs_system`, `pacs_bridge`, `dicom_viewer`가 있습니다.
 
-```mermaid
-graph TD
-    A[common_system - Tier 0] --> M[monitoring_system - Tier 3]
-    B[thread_system - Tier 1] --> M
-    L[logger_system - Tier 2] -. optional .-> M
-    M -. optional .-> D[database_system / messaging_system / pacs_system / pacs_bridge]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/ecosystem-self-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/diagrams/ecosystem-self.svg">
+  <img src="docs/assets/diagrams/ecosystem-self.svg" alt="monitoring_system이 강조된 kcenon 14개 저장소 에코시스템 토폴로지">
+</picture>
 
 자세한 의존성 매트릭스는 [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md), 전체 14개 저장소 카탈로그는 [kcenon Ecosystem Overview](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md)를 참조하세요.
 
@@ -149,6 +147,7 @@ graph TD
 | [지원 현황](docs/SUPPORT_STATUS.md) | 컬렉터 지원 매트릭스 및 플랫폼 커버리지 |
 | [플러그인 아키텍처](docs/plugin_architecture.md) | 하드웨어/컨테이너 플러그인 개발 가이드 |
 | [벤치마크](docs/BENCHMARKS.kr.md) | 재현 가능한 벤치마크 스위트 및 측정 방법론 |
+| [기준 성능 메트릭](docs/performance/BASELINE.kr.md) | 검증된 로컬 Release/ASan/TSan 성능 기준선 |
 | [알려진 이슈](docs/KNOWN_ISSUES.md) | 현재 제약 사항 및 새니타이저 참고 사항 |
 | [SOUP 준수](docs/SOUP.md) | IEC 62304 서드파티 소프트웨어 출처 |
 | [변경 이력](CHANGELOG.md) | 릴리스 이력 및 스테이징된 `1.0.0` 변경 사항 |

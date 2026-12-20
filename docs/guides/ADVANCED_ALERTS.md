@@ -12,7 +12,7 @@ category: "GUID"
 
 > **SSOT**: This document is the single source of truth for **Advanced Alert Configuration Guide**.
 
-> **Version**: 0.4.0.0
+> **Version**: 1.0.0
 > **Module**: `kcenon::monitoring::alert`
 > **Audience**: Developers integrating the alerting framework into monitoring pipelines
 
@@ -119,33 +119,13 @@ auto sev = severity_from_string("warning");                // alert_severity::wa
 
 ### Alert State Machine
 
-Alerts transition through a well-defined state machine:
+Alerts transition through a well-defined state machine (`include/kcenon/monitoring/alert/alert_types.h`):
 
-```
-                    ┌──────────────┐
-                    │   inactive   │  (initial state)
-                    └──────┬───────┘
-                           │ trigger evaluates true
-                           ▼
-                    ┌──────────────┐
-            ┌──────│   pending    │──────┐
-            │      └──────┬───────┘      │
-            │             │ for_duration  │ trigger evaluates false
-            │             │ elapsed       │
-            │             ▼              ▼
-            │      ┌──────────────┐   ┌──────────────┐
-  silence───┼─────▶│   firing     │   │   resolved   │
-  applied   │      └──────┬───────┘   └──────────────┘
-            │             │ trigger evaluates false
-            │             ▼
-            │      ┌──────────────┐
-            │      │   resolved   │
-            │      └──────────────┘
-            ▼
-     ┌──────────────┐
-     │  suppressed  │  (from any state via silence)
-     └──────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/alert-state-machine-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="../assets/diagrams/alert-state-machine.svg">
+  <img src="../assets/diagrams/alert-state-machine.svg" alt="Alert lifecycle state machine across inactive, pending, firing, resolved, and suppressed states">
+</picture>
 
 ```cpp
 enum class alert_state {

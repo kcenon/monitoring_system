@@ -86,7 +86,7 @@ performance_monitor::start_operation(operation_name)
 
 ### Step 1: Baseline Measurement
 
-Already completed in Sprint 1 (see docs/PERFORMANCE_BASELINE.md):
+Already completed in Sprint 1 (see `docs/archive/performance/PERFORMANCE_BASELINE.md`; current baselines are in `docs/performance/BASELINE.md`):
 - Single-threaded recording: 292 ns (~3.43M ops/sec)
 - Concurrent recording (4 threads): 1,094 ns real / 921 ns CPU
 
@@ -158,6 +158,7 @@ Target improvements (to be verified in Task 2.4):
 
 ## References
 
-- Sprint 1 Baseline: docs/PERFORMANCE_BASELINE.md
+- Sprint 1 Baseline (Archived): `docs/archive/performance/PERFORMANCE_BASELINE.md`
+- Current Performance Baseline: `docs/performance/BASELINE.md`
 - IMPROVEMENT_PLAN.md: Sprint 2 - Hot Path Optimization
 - Lock-Free Design (Sprint 3-4): Thread-local collector approach

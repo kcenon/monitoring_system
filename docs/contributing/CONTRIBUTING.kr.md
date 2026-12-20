@@ -31,8 +31,8 @@ Monitoring System에 대한 기여를 환영합니다! 이 문서는 프로젝�
 
 ### 필수 요구사항
 
-- C++20 지원 컴파일러 (GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 14+)
-- CMake 3.16 이상
+- C++20 지원 컴파일러 (GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 15+)
+- CMake 3.20 이상
 - Git
 - 모니터링 시스템 및 관찰 가능성에 대한 기본 이해
 

@@ -12,9 +12,9 @@ category: "ARCH"
 
 > **SSOT**: This document is the single source of truth for **Interface Separation Strategy**.
 
-**Version**: 0.4.0.0
-**Last Updated**: 2025-11-08
-**Status**: Planning Document
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
+**Status**: Implemented (see `performance_monitor_adapter`)
 **Priority**: P1 (High)
 
 ## Problem Statement

@@ -1,5 +1,5 @@
 ---
-doc_id: "MON-API-COLL-001"
+doc_id: "MON-API-007"
 doc_title: "Monitoring System API Reference - Collectors"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
@@ -95,7 +95,7 @@ struct smart_disk_metrics {
 ---
 
 ### File Descriptor Usage Collector
-**Header:** `include/kcenon/monitoring/collectors/fd_collector.h`
+**Header:** `include/kcenon/monitoring/collectors/process_metrics_collector.h` (FD metrics consolidated into `process_metrics_collector`)
 
 #### `fd_collector`
 Collects file descriptor usage metrics for proactive FD exhaustion detection.
@@ -150,7 +150,7 @@ struct fd_metrics {
 ---
 
 ### Inode Usage Collector
-**Header:** `include/kcenon/monitoring/collectors/inode_collector.h`
+**Header:** `include/kcenon/monitoring/collectors/process_metrics_collector.h` (inode metrics consolidated into `process_metrics_collector`)
 
 #### `inode_collector`
 Collects filesystem inode usage metrics for proactive inode exhaustion detection.
@@ -226,7 +226,7 @@ struct filesystem_inode_info {
 ---
 
 ### TCP Connection State Collector
-**Header:** `include/kcenon/monitoring/collectors/tcp_state_collector.h`
+**Header:** `include/kcenon/monitoring/collectors/network_metrics_collector.h` (TCP state metrics consolidated into `network_metrics_collector`)
 
 #### `tcp_state_collector`
 Collects TCP connection state metrics for connection leak detection and capacity planning.
@@ -609,7 +609,7 @@ enum class gpu_type {
 ---
 
 ### Socket Buffer Collector
-**Header:** `include/kcenon/monitoring/collectors/socket_buffer_collector.h`
+**Header:** `include/kcenon/monitoring/collectors/network_metrics_collector.h` (socket buffer metrics consolidated into `network_metrics_collector`)
 
 #### `socket_buffer_collector`
 Collects socket buffer (send/receive queue) usage metrics for network bottleneck detection.

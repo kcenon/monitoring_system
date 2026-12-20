@@ -1,5 +1,5 @@
 ---
-doc_id: "MON-FEAT-COLL-001"
+doc_id: "MON-FEAT-004"
 doc_title: "Monitoring System - Collector Features"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
@@ -12,8 +12,8 @@ category: "FEAT"
 
 > **SSOT**: This document is the single source of truth for **Monitoring System - Collector Features** (all 16+ collector implementations).
 
-**Version**: 0.4.0.0
-**Last Updated**: 2026-02-08
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
 
 ## Overview
 

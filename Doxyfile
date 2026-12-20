@@ -95,18 +95,9 @@ WARN_IF_INCOMPLETE_DOC = YES
 WARN_FORMAT            = "$file:$line: $text"
 WARN_LOGFILE           =
 INPUT                  = ./include/kcenon/monitoring \
-                         ./sources/monitoring/core \
-                         ./sources/monitoring/di \
-                         ./sources/monitoring/interfaces \
-                         ./sources/monitoring/context \
-                         ./tests \
-                         ./examples \
-                         ./docs/mainpage.dox \
-                         ./docs/tutorial_metrics.dox \
-                         ./docs/tutorial_tracing.dox \
-                         ./docs/tutorial_alerts.dox \
-                         ./docs/faq.dox \
-                         ./docs/troubleshooting.dox
+                         ./src \
+                         ./docs \
+                         ./README.md
 INPUT_ENCODING         = UTF-8
 FILE_PATTERNS          = *.c \
                          *.cc \
@@ -123,7 +114,8 @@ RECURSIVE              = YES
 EXCLUDE                = ./build \
                          ./vcpkg \
                          ./vcpkg_installed \
-                         ./documents
+                         ./documents \
+                         ./docs/archive
 EXCLUDE_SYMLINKS       = NO
 EXCLUDE_PATTERNS       = */CMakeFiles/* \
                          */.git/* \
@@ -201,6 +193,7 @@ ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = NO
 SEARCH_INCLUDES        = YES
+INCLUDE_PATH           = ./include
 SKIP_FUNCTION_MACROS   = YES
 PREDEFINED             = MONITORING_SYSTEM_EXPORT= \
                          MONITORING_SYSTEM_API=
