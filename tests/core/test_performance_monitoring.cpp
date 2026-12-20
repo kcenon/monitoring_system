@@ -10,7 +10,10 @@
 #include <gtest/gtest.h>
 #include <kcenon/monitoring/core/performance_monitor.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <random>
 #include <set>
 #include <thread>
@@ -576,4 +579,168 @@ TEST_F(PerformanceMonitoringTest, TagKeyConsistency) {
     auto tagged_metrics = monitor.get_all_tagged_metrics();
     ASSERT_EQ(tagged_metrics.size(), 1);  // Should be same metric
     EXPECT_EQ(tagged_metrics[0].value, 2.0);  // Both increments combined
+}
+
+TEST_F(PerformanceMonitoringTest, TaggedMetricKeyLargeTagMapOverflowPath) {
+    tag_map large_tags_a;
+    tag_map large_tags_b;
+    for (int i = 0; i < 20; ++i) {
+        large_tags_a["k" + std::to_string(i)] = "v" + std::to_string(i);
+    }
+    for (int i = 19; i >= 0; --i) {
+        large_tags_b["k" + std::to_string(i)] = "v" + std::to_string(i);
+    }
+
+    ASSERT_TRUE(monitor.record_counter("large_tag_counter", 1.0, large_tags_a).is_ok());
+    ASSERT_TRUE(monitor.record_counter("large_tag_counter", 2.0, large_tags_b).is_ok());
+
+    auto tagged_metrics = monitor.get_all_tagged_metrics();
+    ASSERT_EQ(tagged_metrics.size(), 1u);
+    EXPECT_DOUBLE_EQ(tagged_metrics[0].value, 3.0);
+    EXPECT_EQ(tagged_metrics[0].key(), tagged_metrics[0].key());
+}
+
+TEST_F(PerformanceMonitoringTest, TaggedMetricsConcurrentUpdatesAndClearSafety) {
+    constexpr int num_writers = 4;
+    constexpr int iterations = 1500;
+    std::atomic<bool> stop_clearer{false};
+    std::vector<std::thread> threads;
+
+    for (int t = 0; t < num_writers; ++t) {
+        threads.emplace_back([this, t]() {
+            tag_map tags = {{"worker", std::to_string(t)}};
+            for (int i = 0; i < iterations; ++i) {
+                (void)monitor.record_counter("concurrent_cnt", 1.0, tags);
+                (void)monitor.record_gauge("concurrent_gauge", static_cast<double>(i), tags);
+                // Exceed max_histogram_samples (1000) to exercise O(1) ring buffer overwrite
+                (void)monitor.record_histogram("concurrent_hist", static_cast<double>(i), tags);
+            }
+        });
+    }
+
+    std::thread clearer([this, &stop_clearer]() {
+        while (!stop_clearer.load(std::memory_order_acquire)) {
+            (void)monitor.get_all_tagged_metrics();
+            monitor.clear_all_metrics();
+            std::this_thread::yield();
+        }
+    });
+
+    for (auto& th : threads) {
+        th.join();
+    }
+    stop_clearer.store(true, std::memory_order_release);
+    clearer.join();
+
+    // Final single-thread check after concurrent clear storm
+    ASSERT_TRUE(monitor.record_counter("post_clear_counter", 7.0).is_ok());
+    auto tagged = monitor.get_all_tagged_metrics();
+    auto it = std::find_if(tagged.begin(), tagged.end(),
+        [](const tagged_metric& m) { return m.name == "post_clear_counter"; });
+    ASSERT_NE(it, tagged.end());
+    EXPECT_DOUBLE_EQ(it->value, 7.0);
+}
+
+TEST_F(PerformanceMonitoringTest, LockFreeModeProfilerRecordsAndRetrieves) {
+    profiler.set_lock_free_mode(true);
+    EXPECT_TRUE(profiler.is_lock_free_mode());
+
+    // Record fewer samples than thread_local_buffer::DEFAULT_CAPACITY (256)
+    for (int i = 1; i <= 10; ++i) {
+        auto res = profiler.record_sample("lf_small_op", std::chrono::nanoseconds(i * 100), i % 5 != 0);
+        ASSERT_TRUE(res.is_ok());
+    }
+
+    // get_metrics must flush current thread's TLS buffer and see all 10 samples
+    auto small_res = profiler.get_metrics("lf_small_op");
+    ASSERT_TRUE(small_res.is_ok());
+    EXPECT_EQ(small_res.value().call_count, 10u);
+    EXPECT_EQ(small_res.value().error_count, 2u);
+    EXPECT_EQ(small_res.value().min_duration.count(), 100);
+    EXPECT_EQ(small_res.value().max_duration.count(), 1000);
+    EXPECT_EQ(small_res.value().mean_duration.count(), 550);
+
+    // Record > 256 samples to trigger automatic TLS flush
+    for (int i = 0; i < 300; ++i) {
+        ASSERT_TRUE(profiler.record_sample("lf_batch_op", std::chrono::nanoseconds(200), true).is_ok());
+    }
+
+    auto all = profiler.get_all_metrics();
+    EXPECT_EQ(all.size(), 2u);
+
+    // Toggle back to standard mode and record additional samples for same operation
+    profiler.set_lock_free_mode(false);
+    ASSERT_TRUE(profiler.record_sample("lf_batch_op", std::chrono::nanoseconds(500), false).is_ok());
+
+    auto combined = profiler.get_metrics("lf_batch_op");
+    ASSERT_TRUE(combined.is_ok());
+    EXPECT_EQ(combined.value().call_count, 301u);
+    EXPECT_EQ(combined.value().error_count, 1u);
+    EXPECT_EQ(combined.value().min_duration.count(), 200);
+    EXPECT_EQ(combined.value().max_duration.count(), 500);
+
+    profiler.clear_all_samples();
+    for (const auto& m : profiler.get_all_metrics()) {
+        EXPECT_EQ(m.call_count, 0u);
+    }
+    EXPECT_TRUE(profiler.get_metrics("lf_small_op").is_err());
+}
+
+TEST_F(PerformanceMonitoringTest, LockFreeProfilerMultiThreadAndClearSafety) {
+    performance_profiler local_profiler;
+    local_profiler.set_lock_free_mode(true);
+
+    constexpr int num_threads = 4;
+    constexpr int samples_per_thread = 600;
+    std::vector<std::thread> workers;
+
+    for (int t = 0; t < num_threads; ++t) {
+        workers.emplace_back([&local_profiler, t]() {
+            for (int i = 0; i < samples_per_thread; ++i) {
+                (void)local_profiler.record_sample(
+                    "lf_concurrent_" + std::to_string(t % 2),
+                    std::chrono::nanoseconds(100 + i),
+                    (i % 10) != 0);
+            }
+        });
+    }
+
+    for (auto& w : workers) {
+        w.join();
+    }
+
+    auto m0 = local_profiler.get_metrics("lf_concurrent_0");
+    auto m1 = local_profiler.get_metrics("lf_concurrent_1");
+    ASSERT_TRUE(m0.is_ok());
+    ASSERT_TRUE(m1.is_ok());
+    EXPECT_EQ(m0.value().call_count + m1.value().call_count,
+              static_cast<std::uint64_t>(num_threads * samples_per_thread));
+}
+
+TEST_F(PerformanceMonitoringTest, ProfilerConcurrentRecordAndClearNoUAF) {
+    constexpr int num_writers = 4;
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> writers;
+
+    for (int t = 0; t < num_writers; ++t) {
+        writers.emplace_back([this, &stop, t]() {
+            while (!stop.load(std::memory_order_acquire)) {
+                (void)profiler.record_sample(
+                    "uaf_op_" + std::to_string(t),
+                    std::chrono::nanoseconds(250),
+                    true);
+            }
+        });
+    }
+
+    for (int i = 0; i < 50; ++i) {
+        (void)profiler.get_all_metrics();
+        profiler.clear_all_samples();
+        std::this_thread::yield();
+    }
+
+    stop.store(true, std::memory_order_release);
+    for (auto& w : writers) {
+        w.join();
+    }
 }

@@ -4,8 +4,10 @@
 
 #include <gtest/gtest.h>
 #include "kcenon/monitoring/utils/metric_types.h"
-#include <thread>
+#include <atomic>
 #include <cmath>
+#include <thread>
+#include <vector>
 
 using namespace kcenon::monitoring;
 
@@ -248,4 +250,115 @@ TEST_F(SummaryMetricsTest, Reset) {
     EXPECT_EQ(summary.count, 0);
     EXPECT_DOUBLE_EQ(summary.sum, 0.0);
     EXPECT_DOUBLE_EQ(summary.mean(), 0.0);
+}
+
+TEST_F(TimerMetricsTest, ConcurrentEnsureSortedConstAccess) {
+    timer_data timer(512);
+    for (int i = 512; i >= 1; --i) {
+        timer.record(static_cast<double>(i));
+    }
+
+    const timer_data& const_timer = timer;
+    constexpr int num_threads = 8;
+    std::vector<double> p50_results(num_threads, 0.0);
+    std::vector<double> p99_results(num_threads, 0.0);
+    std::vector<std::thread> readers;
+
+    for (int t = 0; t < num_threads; ++t) {
+        readers.emplace_back([&const_timer, &p50_results, &p99_results, t]() {
+            for (int i = 0; i < 100; ++i) {
+                auto snap = const_timer.get_snapshot();
+                p50_results[t] = snap.p50;
+                p99_results[t] = snap.p99;
+            }
+        });
+    }
+
+    for (auto& r : readers) {
+        r.join();
+    }
+
+    for (int t = 0; t < num_threads; ++t) {
+        EXPECT_NEAR(p50_results[t], 256.5, 1.0);
+        EXPECT_NEAR(p99_results[t], 506.9, 1.0);
+    }
+}
+
+TEST_F(TimerMetricsTest, ConcurrentStddevAndPercentileConstAccess) {
+    timer_data timer(512);
+    for (int i = 512; i >= 1; --i) {
+        timer.record(static_cast<double>(i));
+    }
+
+    const timer_data& const_timer = timer;
+    constexpr int num_threads = 8;
+    std::atomic<int> ready{0};
+    std::atomic<bool> go{false};
+    std::vector<double> stddev_results(num_threads, 0.0);
+    std::vector<double> p50_results(num_threads, 0.0);
+    std::vector<std::thread> readers;
+
+    for (int t = 0; t < num_threads; ++t) {
+        readers.emplace_back([&, t]() {
+            ready.fetch_add(1, std::memory_order_release);
+            while (!go.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            if ((t % 2) == 0) {
+                stddev_results[t] = const_timer.stddev();
+                p50_results[t] = const_timer.median();
+            } else {
+                p50_results[t] = const_timer.median();
+                stddev_results[t] = const_timer.stddev();
+            }
+        });
+    }
+
+    while (ready.load(std::memory_order_acquire) < num_threads) {
+        std::this_thread::yield();
+    }
+    go.store(true, std::memory_order_release);
+
+    for (auto& r : readers) {
+        r.join();
+    }
+
+    for (int t = 0; t < num_threads; ++t) {
+        EXPECT_GT(stddev_results[t], 140.0);
+        EXPECT_NEAR(p50_results[t], 256.5, 1.0);
+    }
+}
+
+TEST_F(TimerMetricsTest, ReservoirSamplingLargeCountAndCopyMove) {
+    timer_data timer(128);
+    for (int i = 0; i < 50000; ++i) {
+        timer.record(static_cast<double>(i));
+    }
+
+    EXPECT_EQ(timer.count(), 50000u);
+    EXPECT_EQ(timer.samples.size(), 128u);
+
+    timer_data copied(timer);
+    EXPECT_EQ(copied.count(), 50000u);
+    EXPECT_DOUBLE_EQ(copied.p95(), timer.p95());
+
+    timer_data moved(std::move(copied));
+    EXPECT_EQ(moved.count(), 50000u);
+    EXPECT_DOUBLE_EQ(moved.p95(), timer.p95());
+}
+
+TEST_F(HistogramMetricsTest, CumulativeBucketSemanticsPreserved) {
+    histogram_data hist;
+    hist.init_standard_buckets();
+
+    hist.add_sample(0.001);  // Matches <= 0.005 and all larger buckets
+    hist.add_sample(0.5);    // Matches <= 0.5 and all larger buckets
+    hist.add_sample(20.0);   // Matches only +Inf bucket
+
+    EXPECT_EQ(hist.total_count, 3u);
+    for (size_t i = 1; i < hist.buckets.size(); ++i) {
+        EXPECT_GE(hist.buckets[i].count, hist.buckets[i - 1].count);
+    }
+    EXPECT_EQ(hist.buckets.front().count, 1u);
+    EXPECT_EQ(hist.buckets.back().count, 3u);
 }

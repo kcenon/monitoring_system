@@ -14,10 +14,12 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <memory>
 #include <chrono>
 #include <vector>
-#include <deque>
+#include <array>
+#include <cstdint>
 #include <unordered_map>
 #include <mutex>
 #include <atomic>
@@ -36,6 +38,9 @@
 #include <kcenon/common/interfaces/monitoring_interface.h>
 
 namespace kcenon { namespace monitoring {
+
+class central_collector;
+class thread_local_buffer;
 
 /**
  * @brief Type alias for metric tags/labels
@@ -78,13 +83,40 @@ struct tagged_metric {
      * @brief Generate unique key for aggregation based on name and sorted tags
      */
     std::string key() const {
-        std::string k = name;
-        // Sort tags for consistent key generation
-        std::vector<std::pair<std::string, std::string>> sorted_tags(
-            tags.begin(), tags.end());
-        std::sort(sorted_tags.begin(), sorted_tags.end());
-        for (const auto& [tag_key, tag_value] : sorted_tags) {
-            k += ";" + tag_key + "=" + tag_value;
+        if (tags.empty()) {
+            return name;
+        }
+        constexpr std::size_t kInlineTagCap = 16;
+        std::array<const tag_map::value_type*, kInlineTagCap> inline_ptrs{};
+        std::vector<const tag_map::value_type*> overflow_ptrs;
+        const tag_map::value_type** ptrs = nullptr;
+        const std::size_t n = tags.size();
+        if (n <= kInlineTagCap) {
+            ptrs = inline_ptrs.data();
+        } else {
+            overflow_ptrs.resize(n);
+            ptrs = overflow_ptrs.data();
+        }
+        std::size_t idx = 0;
+        std::size_t total_len = name.size();
+        for (const auto& entry : tags) {
+            ptrs[idx++] = &entry;
+            total_len += 2 + entry.first.size() + entry.second.size();
+        }
+        if (n > 1) {
+            std::sort(ptrs, ptrs + n,
+                      [](const tag_map::value_type* a, const tag_map::value_type* b) {
+                          return a->first < b->first;
+                      });
+        }
+        std::string k;
+        k.reserve(total_len);
+        k.append(name);
+        for (std::size_t i = 0; i < n; ++i) {
+            k.push_back(';');
+            k.append(ptrs[i]->first);
+            k.push_back('=');
+            k.append(ptrs[i]->second);
         }
         return k;
     }
@@ -134,12 +166,18 @@ struct system_metrics {
  *   - Uses per-profile std::mutex for sample data protection
  *   - Uses std::atomic for counters and flags
  */
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4324) // structure was padded due to alignment specifier
+#endif
+
 class performance_profiler {
 private:
     struct profile_data {
-        // Using deque instead of vector for O(1) pop_front performance
-        // when removing oldest samples in ring buffer behavior
-        std::deque<std::chrono::nanoseconds> samples;
+        // Fixed-capacity ring buffer backed by contiguous vector for O(1) overwrite
+        // and cache-friendly statistics copying
+        std::vector<std::chrono::nanoseconds> samples;
+        std::size_t sample_write_idx{0};
         std::atomic<std::uint64_t> call_count{0};
         std::atomic<std::uint64_t> error_count{0};
         // Store time as atomic integer for thread-safe access without locks
@@ -147,16 +185,54 @@ private:
         mutable std::mutex mutex;
     };
 
-    std::unordered_map<std::string, std::unique_ptr<profile_data>> profiles_;
-    mutable std::shared_mutex profiles_mutex_;
+    struct alignas(64) profile_shard {
+        mutable std::shared_mutex mutex;
+        std::unordered_map<std::string, std::shared_ptr<profile_data>> profiles;
+    };
+
+    static constexpr std::size_t kProfileShards = 32;
+    // Heap-allocate aligned shards to keep alignas(64) from propagating onto outer classes on MSVC (/WX C4324).
+    std::unique_ptr<profile_shard[]> shards_{std::make_unique<profile_shard[]>(kProfileShards)};
+    std::atomic<std::size_t> total_profiles_{0};
     std::atomic<bool> enabled_{true};
-    std::size_t max_samples_per_operation_{10000};
+    std::atomic<std::size_t> max_samples_per_operation_{10000};
     std::size_t max_profiles_{10000};  // LRU eviction threshold
+
+    static std::size_t shard_index_for(const std::string& name) noexcept {
+        // FNV-1a hash keeps sequential suffixes (e.g. thread_0..thread_3) in distinct shards
+        std::uint64_t h = 14695981039346656037ULL;
+        for (unsigned char c : name) {
+            h ^= c;
+            h *= 1099511628211ULL;
+        }
+        return static_cast<std::size_t>(h) & (kProfileShards - 1);
+    }
+
+    void evict_lru_across_shards(std::size_t held_shard_idx);
 
     // Lock-free collection path (Sprint 3-4)
     std::atomic<bool> use_lock_free_path_{false};
+    std::uint64_t profiler_id_{0};
+    std::shared_ptr<std::atomic<bool>> alive_;
+    mutable std::once_flag collector_init_once_;
+    std::atomic<bool> has_lock_free_collector_{false};
+    std::shared_ptr<central_collector> lock_free_collector_;
+
+    std::shared_ptr<central_collector> ensure_lock_free_collector();
+    thread_local_buffer& get_thread_local_buffer(
+        const std::shared_ptr<central_collector>& collector) const;
+    void flush_current_thread_buffer() const;
+    void clear_current_thread_buffer() const;
     
 public:
+    performance_profiler();
+    ~performance_profiler();
+
+    performance_profiler(const performance_profiler&) = delete;
+    performance_profiler& operator=(const performance_profiler&) = delete;
+    performance_profiler(performance_profiler&&) = delete;
+    performance_profiler& operator=(performance_profiler&&) = delete;
+
     /**
      * @brief Record a performance sample
      */
@@ -192,20 +268,20 @@ public:
      * @brief Enable or disable profiling
      * @param enabled True to enable profiling, false to disable
      */
-    void set_enabled(bool enabled) { enabled_ = enabled; }
+    void set_enabled(bool enabled) { enabled_.store(enabled, std::memory_order_release); }
 
     /**
      * @brief Check if profiling is enabled
      * @return True if profiling is currently enabled
      */
-    bool is_enabled() const { return enabled_; }
+    bool is_enabled() const { return enabled_.load(std::memory_order_acquire); }
 
     /**
      * @brief Set maximum samples per operation
      * @param max_samples Maximum number of samples to retain per operation
      */
     void set_max_samples(std::size_t max_samples) {
-        max_samples_per_operation_ = max_samples;
+        max_samples_per_operation_.store(max_samples, std::memory_order_relaxed);
     }
 
     /**
@@ -215,18 +291,15 @@ public:
      * This provides significantly better performance under high concurrency.
      *
      * @param enable true to enable lock-free path, false for legacy path
-     * @note Lock-free path is experimental in Sprint 3-4
      */
-    void set_lock_free_mode(bool enable) {
-        use_lock_free_path_ = enable;
-    }
+    void set_lock_free_mode(bool enable);
 
     /**
      * @brief Check if lock-free mode is enabled
      * @return True if lock-free collection path is active
      */
     bool is_lock_free_mode() const {
-        return use_lock_free_path_;
+        return use_lock_free_path_.load(std::memory_order_acquire);
     }
 };
 
@@ -356,7 +429,7 @@ private:
     performance_profiler profiler_;
     system_monitor system_monitor_;
     std::string name_;
-    bool enabled_{true};
+    std::atomic<bool> enabled_{true};
 
     // Performance thresholds for alerting
     struct thresholds {
@@ -368,14 +441,16 @@ private:
 
     // Tagged metrics storage for counters, gauges, and histograms
     struct metric_data {
-        double value{0.0};
-        recorded_metric_type type;
+        std::atomic<double> value{0.0};
+        recorded_metric_type type{recorded_metric_type::gauge};
         tag_map tags;
-        std::chrono::system_clock::time_point last_update;
-        std::vector<double> histogram_values;  // For histogram type only
+        std::atomic<std::chrono::system_clock::rep> last_update_ns{0};
+        std::vector<double> histogram_values;  // Fixed ring buffer for histogram type only
+        std::size_t histogram_write_idx{0};
         std::size_t max_histogram_samples{1000};
+        mutable std::mutex histogram_mutex;
     };
-    std::unordered_map<std::string, std::unique_ptr<metric_data>> tagged_metrics_;
+    std::unordered_map<std::string, std::shared_ptr<metric_data>> tagged_metrics_;
     mutable std::shared_mutex metrics_mutex_;  // Protects tagged_metrics_
     
 public:
@@ -394,10 +469,10 @@ public:
      * @brief Check if this performance monitor is enabled
      * @return True if the monitor is currently enabled
      */
-    bool is_enabled() const override { return enabled_; }
+    bool is_enabled() const override { return enabled_.load(std::memory_order_acquire); }
     
     common::VoidResult set_enabled(bool enable) override {
-        enabled_ = enable;
+        enabled_.store(enable, std::memory_order_release);
         profiler_.set_enabled(enable);
         return common::ok();
     }
@@ -713,6 +788,10 @@ public:
         return common::ok(std::make_pair(result1.value(), result2.value()));
     }
 };
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 // Platform-specific system metrics collection functions
 #if defined(__linux__)

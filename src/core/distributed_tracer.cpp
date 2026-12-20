@@ -11,10 +11,40 @@
 #include <kcenon/monitoring/exporters/trace_exporters.h>
 #include <thread>
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <functional>
 #include <shared_mutex>
-#include <sstream>
 
 namespace kcenon { namespace monitoring {
+
+namespace {
+
+std::string format_current_thread_id() {
+    const std::size_t tid = std::hash<std::thread::id>{}(std::this_thread::get_id());
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::array<char, sizeof(std::size_t) * 2> buf{};
+    std::size_t v = tid;
+    for (int i = static_cast<int>(buf.size()) - 1; i >= 0; --i) {
+        buf[static_cast<std::size_t>(i)] = kHex[v & 0xFU];
+        v >>= 4;
+    }
+    return std::string(buf.data(), buf.size());
+}
+
+std::vector<trace_span> materialize_spans(
+    const std::vector<std::shared_ptr<const trace_span>>& span_ptrs) {
+    std::vector<trace_span> out;
+    out.reserve(span_ptrs.size());
+    for (const auto& sp : span_ptrs) {
+        if (sp) {
+            out.push_back(*sp);
+        }
+    }
+    return out;
+}
+
+}  // namespace
 
 /**
  * @brief Private implementation of distributed tracer
@@ -23,13 +53,13 @@ struct distributed_tracer::tracer_impl {
     // Thread-local storage for current span
     static thread_local std::shared_ptr<trace_span> current_span;
 
-    // Storage for all spans
+    // Storage for all spans (shared_ptr<const trace_span> avoids deep-copying spans)
     mutable std::shared_mutex spans_mutex;
-    std::unordered_map<std::string, std::vector<trace_span>> traces;  // trace_id -> spans
+    std::unordered_map<std::string, std::vector<std::shared_ptr<const trace_span>>> traces;
 
     // Export buffer for finished spans
-    std::vector<trace_span> finished_spans_;
-    std::mutex export_mutex_;
+    std::vector<std::shared_ptr<const trace_span>> finished_spans_;
+    mutable std::mutex export_mutex_;
     size_t export_batch_size_ = 100;
 
     // Exporter integration
@@ -45,17 +75,21 @@ struct distributed_tracer::tracer_impl {
     std::atomic<size_t> max_spans_per_trace{1000};
     
     /**
-     * @brief Store a span
+     * @brief Store a span pointer without deep copy
      */
-    common::Result<bool> store_span(const trace_span& span) {
+    common::Result<bool> store_span(std::shared_ptr<const trace_span> span) {
+        if (!span) {
+            return common::Result<bool>::err(error_info(kcenon::monitoring::monitoring_error_code::invalid_argument, "Error").to_common_error());
+        }
+
         std::unique_lock lock(spans_mutex);
         
-        auto& trace_spans = traces[span.trace_id];
+        auto& trace_spans = traces[span->trace_id];
         if (trace_spans.size() >= max_spans_per_trace) {
             return common::Result<bool>::err(error_info(kcenon::monitoring::monitoring_error_code::resource_exhausted, "Error").to_common_error());
         }
         
-        trace_spans.push_back(span);
+        trace_spans.push_back(std::move(span));
         
         // Cleanup old traces if we have too many
         if (traces.size() > max_traces) {
@@ -82,27 +116,28 @@ struct distributed_tracer::tracer_impl {
     }
 
     /**
-     * @brief Export spans to configured exporter
-     * @param spans Spans to export
-     * @return Result indicating success or failure
+     * @brief Export spans using a snapshotted exporter outside export_mutex_
      */
-    common::VoidResult export_spans_to_exporter(const std::vector<trace_span>& spans) {
-        if (!exporter_) {
-            // No exporter configured, silently succeed
+    common::VoidResult export_with_snapshot(
+        const std::shared_ptr<trace_exporter_interface>& exporter,
+        const std::vector<std::shared_ptr<const trace_span>>& span_ptrs) {
+        if (!exporter) {
             return common::ok();
         }
 
-        auto result = exporter_->export_spans(spans);
+        auto materialized = materialize_spans(span_ptrs);
+        auto result = exporter->export_spans(materialized);
         if (result.is_ok()) {
-            exported_spans_ += spans.size();
+            exported_spans_.fetch_add(materialized.size(), std::memory_order_relaxed);
         } else {
-            failed_exports_++;
+            failed_exports_.fetch_add(1, std::memory_order_relaxed);
         }
         return result;
     }
 
     /**
      * @brief Check if queue is at capacity and drop spans if necessary
+     * @note Caller must hold export_mutex_
      * @return Number of spans dropped
      */
     std::size_t enforce_queue_limit() {
@@ -113,7 +148,7 @@ struct distributed_tracer::tracer_impl {
         std::size_t to_drop = finished_spans_.size() - export_settings_.max_queue_size;
         finished_spans_.erase(finished_spans_.begin(),
                               finished_spans_.begin() + static_cast<std::ptrdiff_t>(to_drop));
-        dropped_spans_ += to_drop;
+        dropped_spans_.fetch_add(to_drop, std::memory_order_relaxed);
         return to_drop;
     }
 };
@@ -148,10 +183,7 @@ common::Result<std::shared_ptr<trace_span>> distributed_tracer::start_span(
     // Get thread context if available
     auto* ctx = thread_context::current();
     if (ctx) {
-        // Thread ID from current std::thread
-        std::stringstream ss;
-        ss << std::this_thread::get_id();
-        span->tags["thread.id"] = ss.str();
+        span->tags["thread.id"] = format_current_thread_id();
         if (!ctx->correlation_id.empty()) {
             span->tags["correlation.id"] = ctx->correlation_id;
         }
@@ -223,10 +255,14 @@ common::Result<bool> distributed_tracer::finish_span(std::shared_ptr<trace_span>
         span->status = trace_span::status_code::ok;
     }
 
-    // Store in export buffer
+    std::shared_ptr<const trace_span> const_span = span;
+    std::shared_ptr<trace_exporter_interface> exporter_snapshot;
+    std::vector<std::shared_ptr<const trace_span>> spans_to_export;
+
+    // Store in export buffer and snapshot exporter + batch before unlocking
     {
         std::lock_guard<std::mutex> lock(impl_->export_mutex_);
-        impl_->finished_spans_.push_back(*span);
+        impl_->finished_spans_.push_back(const_span);
 
         // Enforce queue size limit
         impl_->enforce_queue_limit();
@@ -234,23 +270,29 @@ common::Result<bool> distributed_tracer::finish_span(std::shared_ptr<trace_span>
         // Auto-flush when buffer reaches threshold
         if (impl_->export_settings_.export_on_finish &&
             impl_->finished_spans_.size() >= impl_->export_settings_.batch_size) {
-            // Export to configured exporter
-            std::vector<trace_span> spans_to_export;
-            spans_to_export.swap(impl_->finished_spans_);
-
-            auto export_result = impl_->export_spans_to_exporter(spans_to_export);
-            if (export_result.is_err()) {
-                // On failure, put spans back for retry (up to queue limit)
-                impl_->finished_spans_.insert(impl_->finished_spans_.end(),
-                                             spans_to_export.begin(),
-                                             spans_to_export.end());
-                impl_->enforce_queue_limit();
+            exporter_snapshot = impl_->exporter_;
+            if (exporter_snapshot) {
+                spans_to_export.swap(impl_->finished_spans_);
+            } else {
+                impl_->finished_spans_.clear();
             }
         }
     }
 
-    // Store the span in traces collection
-    return impl_->store_span(*span);
+    // Export outside export_mutex_ so I/O does not block concurrent span finishes
+    if (exporter_snapshot && !spans_to_export.empty()) {
+        auto export_result = impl_->export_with_snapshot(exporter_snapshot, spans_to_export);
+        if (export_result.is_err()) {
+            std::lock_guard<std::mutex> lock(impl_->export_mutex_);
+            impl_->finished_spans_.insert(impl_->finished_spans_.end(),
+                                         std::make_move_iterator(spans_to_export.begin()),
+                                         std::make_move_iterator(spans_to_export.end()));
+            impl_->enforce_queue_limit();
+        }
+    }
+
+    // Store the span in traces collection without deep copy
+    return impl_->store_span(std::move(const_span));
 }
 
 std::shared_ptr<trace_span> distributed_tracer::get_current_span() const {
@@ -279,7 +321,7 @@ common::Result<std::vector<trace_span>> distributed_tracer::get_trace(const std:
         return common::Result<std::vector<trace_span>>::err(err.to_common_error());
     }
 
-    return common::ok(it->second);
+    return common::ok(materialize_spans(it->second));
 }
 
 common::Result<bool> distributed_tracer::export_spans(std::vector<trace_span> spans) {
@@ -291,11 +333,17 @@ common::Result<bool> distributed_tracer::export_spans(std::vector<trace_span> sp
         }
     }
     
-    // Store spans
-    for (const auto& span : spans) {
-        auto result = impl_->store_span(span);
-        if (result.is_err()) {
-            return common::Result<bool>::err(result.error());
+    // Store spans under a single lock acquisition
+    std::unique_lock lock(impl_->spans_mutex);
+    for (auto& span : spans) {
+        auto const_span = std::make_shared<const trace_span>(std::move(span));
+        auto& trace_spans = impl_->traces[const_span->trace_id];
+        if (trace_spans.size() >= impl_->max_spans_per_trace) {
+            return common::Result<bool>::err(error_info(kcenon::monitoring::monitoring_error_code::resource_exhausted, "Error").to_common_error());
+        }
+        trace_spans.push_back(std::move(const_span));
+        if (impl_->traces.size() > impl_->max_traces) {
+            impl_->traces.erase(impl_->traces.begin());
         }
     }
 
@@ -324,27 +372,34 @@ trace_export_settings distributed_tracer::get_export_settings() const {
 }
 
 common::VoidResult distributed_tracer::flush() {
-    std::lock_guard<std::mutex> lock(impl_->export_mutex_);
+    std::shared_ptr<trace_exporter_interface> exporter_snapshot;
+    std::vector<std::shared_ptr<const trace_span>> spans_to_export;
 
-    if (impl_->finished_spans_.empty()) {
-        return common::ok();
+    {
+        std::lock_guard<std::mutex> lock(impl_->export_mutex_);
+
+        if (impl_->finished_spans_.empty()) {
+            return common::ok();
+        }
+
+        if (!impl_->exporter_) {
+            // No exporter configured, just clear the buffer
+            impl_->finished_spans_.clear();
+            return common::ok();
+        }
+
+        exporter_snapshot = impl_->exporter_;
+        spans_to_export.swap(impl_->finished_spans_);
     }
 
-    if (!impl_->exporter_) {
-        // No exporter configured, just clear the buffer
-        impl_->finished_spans_.clear();
-        return common::ok();
-    }
-
-    std::vector<trace_span> spans_to_export;
-    spans_to_export.swap(impl_->finished_spans_);
-
-    auto result = impl_->export_spans_to_exporter(spans_to_export);
+    // Export outside export_mutex_
+    auto result = impl_->export_with_snapshot(exporter_snapshot, spans_to_export);
     if (result.is_err()) {
         // On failure, put spans back
+        std::lock_guard<std::mutex> lock(impl_->export_mutex_);
         impl_->finished_spans_.insert(impl_->finished_spans_.end(),
-                                     spans_to_export.begin(),
-                                     spans_to_export.end());
+                                     std::make_move_iterator(spans_to_export.begin()),
+                                     std::make_move_iterator(spans_to_export.end()));
         impl_->enforce_queue_limit();
     }
 
@@ -352,11 +407,17 @@ common::VoidResult distributed_tracer::flush() {
 }
 
 std::unordered_map<std::string, std::size_t> distributed_tracer::get_export_stats() const {
+    std::size_t pending = 0;
+    {
+        std::lock_guard<std::mutex> lock(impl_->export_mutex_);
+        pending = impl_->finished_spans_.size();
+    }
+
     return {
-        {"exported_spans", impl_->exported_spans_.load()},
-        {"failed_exports", impl_->failed_exports_.load()},
-        {"dropped_spans", impl_->dropped_spans_.load()},
-        {"pending_spans", impl_->finished_spans_.size()}
+        {"exported_spans", impl_->exported_spans_.load(std::memory_order_relaxed)},
+        {"failed_exports", impl_->failed_exports_.load(std::memory_order_relaxed)},
+        {"dropped_spans", impl_->dropped_spans_.load(std::memory_order_relaxed)},
+        {"pending_spans", pending}
     };
 }
 
