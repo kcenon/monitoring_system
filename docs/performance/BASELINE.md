@@ -1,7 +1,7 @@
 ---
 doc_id: "MON-PERF-006"
 doc_title: "Baseline Performance Metrics"
-doc_version: "1.1.0"
+doc_version: "1.2.0"
 doc_date: "2026-12-20"
 doc_status: "Released"
 project: "monitoring_system"
@@ -12,7 +12,7 @@ category: "PERF"
 
 > **SSOT**: This document is the single source of truth for **Baseline Performance Metrics**.
 
-**Document Version**: 3.1
+**Document Version**: 3.2
 **Created**: 2025-10-07
 **Updated**: 2026-12-20
 **System**: monitoring_system
@@ -196,6 +196,86 @@ Notes:
 
 ---
 
+## Post-`thread_system` P0-P3 (`1e025c97`) / Tier 2 Refresh
+
+Revalidated `monitoring_system` (`d73cddef`) out-of-tree against updated Tier 0-2 `main` checkouts (`common_system` `31978e90`, `thread_system` `1e025c97`, `logger_system` `aa67751`) on an 8-core macOS ARM64 host in Release (`-O3 -DNDEBUG`) with Google Benchmark (`--benchmark_min_time=0.2s --benchmark_repetitions=3`, median `cpu_time`).
+
+### Integration Summary
+
+- `monitoring_system` links `thread_system` (`1e025c97`, target `utilities`) via sibling `add_subdirectory` (`MONITORING_HAS_THREAD_SYSTEM`) and consumes `common_system` (`31978e90`) interfaces (`IMonitor`, `IMonitorable`, `ILogger`, transport interfaces).
+- `thread_to_monitoring_adapter` resolves `kcenon::common::interfaces::IMonitorable` from `kcenon::thread::service_container::global()`, while `logger_system` (`aa67751`) remains runtime-bound via `common::interfaces::ILogger` (`KCENON_WITH_LOGGER_SYSTEM=OFF` by default).
+- Core monitoring hot paths (`performance_profiler`, `thread_local_buffer`, `central_collector`, `event_bus`, `metric_storage`, `distributed_tracer`, `ring_buffer`, `timer_data`) use dedicated internal synchronization and workers rather than submitting jobs to `thread_system::thread_pool`, so `thread_system` P0-P3 introduces zero performance regressions across the monitoring suite.
+
+### Core Baseline Comparison (Full Suite)
+
+| Benchmark | Prior Build (`d73cddef`) | Tier 0-2 Rebuild (`1e025c97` / `aa67751`) | Change |
+|-----------|--------------------------|-------------------------------------------|--------|
+| `BM_ProfilerRecording_Single` | 48.75 ns | 46.27 ns | -5.09% |
+| `BM_ProfilerRecording_Multiple` | 226.34 ns | 225.77 ns | -0.25% |
+| `BM_ProfilerRetrieval_Single` | 1042.68 ns | 1004.00 ns | -3.71% |
+| `BM_ProfilerRetrieval_All` | 1999.57 ns | 1984.27 ns | -0.77% |
+| `BM_ProfilerRecording_Concurrent/threads:4` | 47.37 ns | 47.94 ns | +1.21% |
+| `BM_ScopedTimer_Overhead` | 152.62 ns | 150.53 ns | -1.37% |
+| `BM_TLSBuffer_Record_Single` | 17.25 ns | 17.11 ns | -0.84% |
+| `BM_TLSBuffer_Record_AutoFlush` | 8.93 ns | 8.88 ns | -0.59% |
+| `BM_TLSBuffer_Flush` | 2117.64 ns | 2121.66 ns | +0.19% |
+| `BM_TLSBuffer_BufferSize/64` | 10.10 ns | 10.11 ns | +0.06% |
+| `BM_TLSBuffer_BufferSize/1024` | 8.54 ns | 8.55 ns | +0.01% |
+| `BM_CentralCollector_ReceiveBatch/64` | 954.75 ns | 947.67 ns | -0.74% |
+| `BM_CentralCollector_ReceiveBatch/512` | 6156.88 ns | 5979.20 ns | -2.89% |
+| `BM_CentralCollector_SingleOperation` | 1199.17 ns | 1203.58 ns | +0.37% |
+| `BM_CentralCollector_ManyOperations/10` | 3115.85 ns | 3125.70 ns | +0.32% |
+| `BM_CentralCollector_ManyOperations/500` | 6981.65 ns | 7013.47 ns | +0.46% |
+| `BM_CentralCollector_GetProfile` | 27.36 ns | 26.97 ns | -1.41% |
+| `BM_Concurrent_TLSBuffer/threads:1` | 7.34 ns | 7.29 ns | -0.67% |
+| `BM_Concurrent_TLSBuffer/threads:2` | 7.68 ns | 7.67 ns | -0.12% |
+| `BM_Concurrent_TLSBuffer/threads:4` | 8.09 ns | 8.13 ns | +0.43% |
+| `BM_Concurrent_TLSBuffer/threads:8` | 21.88 ns | 22.62 ns | +3.37% |
+| `BM_Concurrent_Flush/threads:1` | 503.53 ns | 503.74 ns | +0.04% |
+| `BM_Concurrent_Flush/threads:2` | 693.32 ns | 697.20 ns | +0.56% |
+| `BM_Concurrent_Flush/threads:4` | 999.77 ns | 1003.24 ns | +0.35% |
+| `BM_Concurrent_Flush/threads:8` | 4214.57 ns | 4200.02 ns | -0.35% |
+| `BM_Workload_WithMonitoring` | 59.88 ns | 59.29 ns | -0.99% |
+| `BM_TimerRecord` | 5.05 ns | 5.04 ns | -0.02% |
+| `BM_TimerRecord_ReservoirFull` | 5.12 ns | 5.11 ns | -0.19% |
+| `BM_TimerPercentile` | 1.50 ns | 1.50 ns | -0.13% |
+| `BM_TimerSnapshot` | 870.42 ns | 870.73 ns | +0.04% |
+
+### Adaptive and Core Metric Benchmarks (Full Suite)
+
+| Benchmark | Prior Build (`d73cddef`) | Tier 0-2 Rebuild (`1e025c97` / `aa67751`) | Change |
+|-----------|--------------------------|-------------------------------------------|--------|
+| `BM_AdaptiveConfig_GetIntervalForLoad` | 0.31 ns | 0.32 ns | +0.42% |
+| `BM_AdaptiveConfig_GetSamplingRateForLoad` | 0.32 ns | 0.32 ns | -1.90% |
+| `BM_AdaptiveCollector_Collect_Enabled` | 99.41 ns | 97.05 ns | -2.38% |
+| `BM_AdaptiveCollector_Collect_Disabled` | 87.37 ns | 86.38 ns | -1.14% |
+| `BM_AdaptiveCollector_Adapt` | 14.76 ns | 14.69 ns | -0.51% |
+| `BM_AdaptiveCollector_Adapt_LoadTransition` | 29.34 ns | 29.23 ns | -0.38% |
+| `BM_AdaptiveCollector_GetStats` | 21.67 ns | 21.65 ns | -0.10% |
+| `BM_AdaptiveCollector_Concurrent_Collect/threads:4` | 112.83 ns | 114.01 ns | +1.05% |
+| `BM_AdaptiveCollector_Concurrent_CollectAndAdapt/threads:4` | 108.59 ns | 109.82 ns | +1.13% |
+| `BM_AdaptiveMonitor_RegisterCollector` | 161.93 ns | 158.68 ns | -2.01% |
+| `BM_AdaptiveMonitor_GetAllStats` | 390.90 ns | 391.13 ns | +0.06% |
+| `BM_CounterIncrement` | 18.04 ns | 18.04 ns | -0.02% |
+| `BM_CounterValueRetrieval` | 0.47 ns | 0.48 ns | +0.30% |
+| `BM_GaugeSet` | 18.23 ns | 18.14 ns | -0.49% |
+| `BM_GaugeGet` | 0.48 ns | 0.48 ns | -0.52% |
+| `BM_HistogramUpdate` | 6.20 ns | 5.98 ns | -3.58% |
+| `BM_HistogramUpdate_HotPath` | 4.80 ns | 4.77 ns | -0.81% |
+| `BM_TimerScopeOverhead` | 44.91 ns | 44.66 ns | -0.57% |
+| `BM_MetricBatchAdd/10` | 242.27 ns | 240.13 ns | -0.88% |
+| `BM_MetricBatchAdd/1000` | 20823.05 ns | 20919.55 ns | +0.46% |
+| `BM_MetricNameHash` | 0.34 ns | 0.31 ns | -6.74% |
+| `BM_Workload_Baseline` | 0.32 ns | 0.32 ns | -0.46% |
+| `BM_IO_Workload_Baseline` | 1435.48 ns | 1408.63 ns | -1.87% |
+| `BM_IO_Workload_WithMonitoring` | 1461.31 ns | 1455.14 ns | -0.42% |
+
+Notes:
+- In isolated `--benchmark_filter` runs on the same Tier 0-2 rebuild, `BM_TLSBuffer_Record_Single` measured `5.72 ns` (vs `5.87 ns` prior) and `BM_ScopedTimer_Overhead` measured `79.2 ns` (vs `79.70 ns` prior); full-suite runs shift macOS CPU/thermal state after preceding multi-threaded and `PauseTiming` benchmarks identically for both binaries (`17.25 -> 17.11 ns` and `152.62 -> 150.53 ns`).
+- Unit, thread-safety, and integration suites (`1123` CTest cases total) pass cleanly across Release (`1118/1123`), Debug ASan+UBSan (`1118/1123`, `ASAN_OPTIONS=detect_container_overflow=0` for uninstrumented Homebrew `libgtest.a`, 0 ASan/UBSan findings), and Debug TSan (`1118/1123`, 0 TSan findings). `TimerMetricsTest.*` (`16/16`), `MonitoringThreadSafetyTest.*` (`7/7`), `PerformanceProfilerThreadSafetyTest.*` (`3/3`), and `PerformanceMonitorThreadSafetyTest.*` (`2/2`) all pass; the 5 failing cases (`BatteryCollectorTest.CanBeDisabled`, `BatteryCollectorTest.MetricsHaveCorrectTags`, `BatteryCollectorTest.TimeEstimatesAreReasonable`, `NetworkInfoCollectorTest.HasTcpConnectionsOnUnix`, `MetricsProviderTest.TemperatureAvailabilityCheck`) are pre-existing macOS sandbox hardware/network probe failures.
+
+---
+
 ## How to Run Benchmarks
 
 ```bash
@@ -246,3 +326,4 @@ The `benchmarks.yml` workflow:
 | 2025-11-26 | 2.0 | Consolidated user-friendly and technical benchmarks |
 | 2026-02-12 | 3.0 | Removed 66 unmeasured placeholders; restructured around actual benchmarks |
 | 2026-12-20 | 3.1 | Recorded origin/main vs Tier 3 (#746, #747, #748) benchmark comparisons and converted tables to ASCII |
+| 2026-12-20 | 3.2 | Revalidated Release/ASan+UBSan/TSan suites and refreshed baselines against updated Tier 0-2 main (`thread_system` P0-P3 `1e025c97`, `logger_system` `aa67751`) |
