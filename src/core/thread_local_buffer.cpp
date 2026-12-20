@@ -46,12 +46,36 @@ bool thread_local_buffer::record(const metric_sample& sample) {
     return true;
 }
 
+bool thread_local_buffer::record(metric_sample&& sample) {
+    if (is_full()) {
+        return false;
+    }
+
+    if (write_index_ < buffer_.size()) {
+        buffer_[write_index_] = std::move(sample);
+    } else {
+        buffer_.push_back(std::move(sample));
+    }
+    ++write_index_;
+    ++stats_.total_records;
+    return true;
+}
+
 bool thread_local_buffer::record_auto_flush(const metric_sample& sample) {
     if (!record(sample)) {
         // Buffer full, flush and retry
         flush();
         ++stats_.auto_flushes;
         return record(sample);
+    }
+    return true;
+}
+
+bool thread_local_buffer::record_auto_flush(metric_sample&& sample) {
+    if (!record(std::move(sample))) {
+        flush();
+        ++stats_.auto_flushes;
+        return record(std::move(sample));
     }
     return true;
 }
@@ -63,9 +87,8 @@ size_t thread_local_buffer::flush() {
 
     size_t flushed = write_index_;
 
-    // Create a view of the valid samples for batch processing
-    std::vector<metric_sample> batch(buffer_.begin(), buffer_.begin() + write_index_);
-    collector_->receive_batch(batch);
+    // Pass contiguous span directly without copying into a temporary vector
+    collector_->receive_batch(buffer_.data(), write_index_);
 
     // Reset write index (buffer stays allocated)
     write_index_ = 0;

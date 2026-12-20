@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <type_traits>
 
 namespace kcenon { namespace monitoring {
 
@@ -396,37 +397,36 @@ public:
             return common::ok(std::move(result));  // No data in range
         }
 
-        // Aggregate data by step size
-        auto current_step_start = query.start_time;
+        // Single O(N) two-pointer sweep across sorted range [start_it, end_it)
+        using common_dur = std::common_type_t<std::chrono::system_clock::duration,
+                                              std::chrono::milliseconds>;
+        const auto step_dur = std::chrono::duration_cast<common_dur>(query.step);
+        const auto total_span = std::chrono::duration_cast<common_dur>(
+            query.end_time - query.start_time);
 
-        while (current_step_start < query.end_time) {
-            auto current_step_end = current_step_start + query.step;
-            if (current_step_end > query.end_time) {
-                current_step_end = query.end_time;
+        auto it = start_it;
+        while (it != end_it && it->timestamp < query.end_time) {
+            const auto offset = std::chrono::duration_cast<common_dur>(
+                it->timestamp - query.start_time);
+            const auto step_idx = offset / step_dur;
+            const auto step_start_off = step_idx * step_dur;
+            const auto step_end = (total_span - step_start_off <= step_dur)
+                ? query.end_time
+                : query.start_time + std::chrono::duration_cast<
+                      std::chrono::system_clock::duration>(step_start_off + step_dur);
+
+            time_point_data aggregated_point;
+            bool has_points = false;
+            while (it != end_it && it->timestamp < step_end) {
+                aggregated_point.merge(*it);
+                result.total_samples += it->sample_count;
+                has_points = true;
+                ++it;
             }
 
-            // Find points in this step
-            std::vector<time_point_data> step_points;
-            for (auto it = start_it; it != end_it; ++it) {
-                if (it->timestamp >= current_step_start && it->timestamp < current_step_end) {
-                    step_points.push_back(*it);
-                    result.total_samples += it->sample_count;
-                }
-            }
-
-            // Aggregate points in this step
-            if (!step_points.empty()) {
-                time_point_data aggregated_point;
-                aggregated_point.timestamp = current_step_start + query.step / 2;  // Middle of step
-
-                for (const auto& point : step_points) {
-                    aggregated_point.merge(point);
-                }
-
+            if (has_points) {
                 result.points.push_back(aggregated_point);
             }
-
-            current_step_start = current_step_end;
         }
 
         return common::ok(std::move(result));

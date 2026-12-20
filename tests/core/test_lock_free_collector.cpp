@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <kcenon/monitoring/core/thread_local_buffer.h>
 #include <kcenon/monitoring/core/central_collector.h>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -204,4 +205,75 @@ TEST_F(LockFreeCollectorTest, ProfileNotFound) {
     auto result = collector->get_profile("nonexistent");
     EXPECT_TRUE(result.is_err());
     EXPECT_EQ(result.error().code, static_cast<int>(monitoring_error_code::metric_not_found));
+}
+
+TEST_F(LockFreeCollectorTest, BatchAggregationWithOverflowOperations) {
+    std::vector<metric_sample> batch;
+    // 25 unique operations (> inline capacity 16) with 4 samples each
+    for (int op = 0; op < 25; ++op) {
+        std::string op_name = "agg_op_" + std::to_string(op);
+        for (int k = 1; k <= 4; ++k) {
+            batch.emplace_back(
+                op_name,
+                std::chrono::nanoseconds((op + 1) * k * 100),
+                k != 4);
+        }
+    }
+
+    collector->receive_batch(batch);
+
+    auto stats = collector->get_stats();
+    EXPECT_EQ(stats.batches_received, 1u);
+    EXPECT_EQ(stats.total_samples, 100u);
+    EXPECT_EQ(stats.operation_count, 25u);
+
+    for (int op = 0; op < 25; ++op) {
+        auto prof_res = collector->get_profile("agg_op_" + std::to_string(op));
+        ASSERT_TRUE(prof_res.is_ok());
+        const auto& p = prof_res.value();
+        EXPECT_EQ(p.total_calls, 4u);
+        EXPECT_EQ(p.error_count, 1u);
+        EXPECT_EQ(p.min_duration_ns, (op + 1) * 100);
+        EXPECT_EQ(p.max_duration_ns, (op + 1) * 400);
+        EXPECT_EQ(p.total_duration_ns, (op + 1) * 1000);
+        EXPECT_EQ(p.avg_duration_ns, (op + 1) * 250);
+    }
+}
+
+TEST_F(LockFreeCollectorTest, ConcurrentReceiveBatchWithEvictionAndClearNoUAF) {
+    auto small_collector = std::make_shared<central_collector>(8);
+    constexpr int num_writers = 4;
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> writers;
+
+    for (int t = 0; t < num_writers; ++t) {
+        writers.emplace_back([&small_collector, &stop, t]() {
+            std::vector<metric_sample> batch;
+            batch.reserve(16);
+            for (int i = 0; i < 16; ++i) {
+                batch.emplace_back(
+                    "evict_op_" + std::to_string((t * 7 + i) % 24),
+                    std::chrono::nanoseconds(100 + i),
+                    true);
+            }
+            while (!stop.load(std::memory_order_acquire)) {
+                small_collector->receive_batch(batch);
+            }
+        });
+    }
+
+    for (int i = 0; i < 100; ++i) {
+        (void)small_collector->get_all_profiles();
+        if (i % 10 == 0) {
+            small_collector->clear();
+        }
+        std::this_thread::yield();
+    }
+
+    stop.store(true, std::memory_order_release);
+    for (auto& w : writers) {
+        w.join();
+    }
+
+    EXPECT_LE(small_collector->get_operation_count(), 8u);
 }

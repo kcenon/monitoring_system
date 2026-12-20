@@ -25,6 +25,8 @@
 #include <vector>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <thread>
 #include <type_traits>
 
 namespace kcenon { namespace monitoring {
@@ -60,15 +62,27 @@ struct ring_buffer_config {
 /**
  * @struct ring_buffer_stats
  * @brief Statistics for ring buffer performance monitoring
+ *
+ * Producer and consumer counters are aligned to separate 64-byte cache lines
+ * to prevent false sharing between concurrent writers and readers.
  */
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4324) // structure was padded due to alignment specifier
+#endif
+
 struct ring_buffer_stats {
-    std::atomic<size_t> total_writes{0};
-    std::atomic<size_t> total_reads{0};
+    // Producer cache line
+    alignas(64) std::atomic<size_t> total_writes{0};
     std::atomic<size_t> overwrites{0};
     std::atomic<size_t> failed_writes{0};
-    std::atomic<size_t> failed_reads{0};
     std::atomic<size_t> contention_retries{0};
-    std::chrono::system_clock::time_point creation_time;
+
+    // Consumer cache line
+    alignas(64) std::atomic<size_t> total_reads{0};
+    std::atomic<size_t> failed_reads{0};
+
+    alignas(64) std::chrono::system_clock::time_point creation_time;
 
     ring_buffer_stats() : creation_time(std::chrono::system_clock::now()) {}
 
@@ -125,18 +139,12 @@ struct ring_buffer_stats {
 
 /**
  * @class ring_buffer
- * @brief Lock-free ring buffer with atomic operations
+ * @brief Lock-free ring buffer with per-slot sequence publication (Vyukov MPMC)
  * @tparam T The type of elements to store
  *
- * This implementation uses atomic operations for thread-safety and
- * provides efficient circular buffer semantics with configurable
- * overflow behavior.
+ * Uses per-slot atomic sequence numbers so producers publish slots only after
+ * writing element data and consumers release slots only after reading them.
  */
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable: 4324) // structure was padded due to alignment specifier
-#endif
-
 template<typename T>
 class ring_buffer {
 private:
@@ -145,37 +153,65 @@ private:
 
     struct validated_tag {};
 
-    alignas(64) std::atomic<size_t> write_index_{0};  // Cache line aligned
-    alignas(64) std::atomic<size_t> read_index_{0};   // Cache line aligned
+    struct alignas(64) slot_t {
+        std::atomic<size_t> sequence{0};
+        T data{};
+    };
 
-    std::unique_ptr<T[]> buffer_;
+    alignas(64) std::atomic<size_t> enqueue_pos_{0};  // Producer cache line
+    alignas(64) std::atomic<size_t> dequeue_pos_{0};  // Consumer cache line
+
+    std::unique_ptr<slot_t[]> slots_;
+    size_t mask_{0};
+    size_t max_items_{0};
     ring_buffer_config config_;
     mutable ring_buffer_stats stats_;
 
+    void init_slots() noexcept {
+        for (size_t i = 0; i < config_.capacity; ++i) {
+            slots_[i].sequence.store(i, std::memory_order_relaxed);
+        }
+    }
+
     // Private constructor for validated creation via create()
     ring_buffer(const ring_buffer_config& config, validated_tag)
-        : buffer_(std::make_unique<T[]>(config.capacity))
-        , config_(config) {}
-
-    /**
-     * @brief Get the mask for efficient modulo operation
-     */
-    size_t get_mask() const noexcept {
-        return config_.capacity - 1;
+        : slots_(std::make_unique<slot_t[]>(config.capacity))
+        , mask_(config.capacity - 1)
+        , max_items_(config.capacity > 1 ? config.capacity - 1 : 0)
+        , config_(config) {
+        init_slots();
     }
 
     /**
-     * @brief Check if buffer is full
+     * @brief Attempt to evict the oldest published item using the Vyukov dequeue protocol
      */
-    bool is_full_unsafe(size_t write_idx, size_t read_idx) const noexcept {
-        return ((write_idx + 1) & get_mask()) == read_idx;
-    }
-
-    /**
-     * @brief Check if buffer is empty
-     */
-    bool is_empty_unsafe(size_t write_idx, size_t read_idx) const noexcept {
-        return write_idx == read_idx;
+    bool evict_oldest() noexcept {
+        size_t pos = dequeue_pos_.load(std::memory_order_acquire);
+        for (size_t attempts = 0; attempts < 1024; ++attempts) {
+            slot_t& cell = slots_[pos & mask_];
+            const size_t seq = cell.sequence.load(std::memory_order_acquire);
+            const auto diff =
+                static_cast<std::ptrdiff_t>(seq) - static_cast<std::ptrdiff_t>(pos + 1);
+            if (diff == 0) {
+                if (dequeue_pos_.compare_exchange_weak(
+                        pos, pos + 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
+                    cell.sequence.store(pos + config_.capacity, std::memory_order_release);
+                    stats_.overwrites.fetch_add(1, std::memory_order_relaxed);
+                    return true;
+                }
+            } else if (diff < 0) {
+                const size_t enq = enqueue_pos_.load(std::memory_order_acquire);
+                if (enq <= pos) {
+                    return true;  // A consumer freed space concurrently
+                }
+                std::this_thread::yield();
+                pos = dequeue_pos_.load(std::memory_order_acquire);
+            } else {
+                // Another consumer or producer already advanced dequeue_pos_
+                return true;
+            }
+        }
+        return false;
     }
 
 public:
@@ -205,7 +241,9 @@ public:
      * @deprecated Use create() for Result-based error handling
      */
     explicit ring_buffer(const ring_buffer_config& config = {})
-        : buffer_(std::make_unique<T[]>(config.capacity))
+        : slots_(std::make_unique<slot_t[]>(config.capacity))
+        , mask_(config.capacity - 1)
+        , max_items_(config.capacity > 1 ? config.capacity - 1 : 0)
         , config_(config) {
 
         // Validate configuration
@@ -214,6 +252,7 @@ public:
             throw std::invalid_argument("Invalid ring buffer configuration: " +
                                       validation.error().message);
         }
+        init_slots();
     }
 
     // Non-copyable but moveable
@@ -230,75 +269,108 @@ public:
     common::VoidResult write(T&& item) {
         stats_.total_writes.fetch_add(1, std::memory_order_relaxed);
 
-        // Atomically claim a write slot using CAS loop to avoid ABA problem
-        size_t current_write;
-        size_t new_write;
-        bool overflow_handled = false;
+        if (max_items_ == 0) {
+            stats_.failed_writes.fetch_add(1, std::memory_order_relaxed);
+            return common::VoidResult::err(
+                error_info(monitoring_error_code::storage_full,
+                           "Ring buffer capacity too small").to_common_error());
+        }
+
+        size_t pos = enqueue_pos_.load(std::memory_order_relaxed);
+        constexpr size_t max_retries = 1024;
         size_t retry_count = 0;
-        constexpr size_t max_retries = 100;
 
-        do {
-            current_write = write_index_.load(std::memory_order_acquire);
-            size_t current_read = read_index_.load(std::memory_order_acquire);
-
-            // Check for buffer full condition
-            if (is_full_unsafe(current_write, current_read)) {
-                if (config_.overwrite_old) {
-                    // Advance read index to overwrite oldest data
-                    // Use strong CAS in a loop to ensure it succeeds
-                    size_t expected_read = current_read;
-                    size_t new_read = (current_read + 1) & get_mask();
-
-                    // Try to advance read index with strong CAS
-                    // If it fails, another thread already advanced it, which is fine
-                    if (read_index_.compare_exchange_strong(expected_read, new_read,
-                                                           std::memory_order_acq_rel,
-                                                           std::memory_order_acquire)) {
-                        // Successfully advanced read index
-                        if (!overflow_handled) {
-                            stats_.overwrites.fetch_add(1, std::memory_order_relaxed);
-                            overflow_handled = true;
-                        }
-                    }
-                    // Continue to claim write slot even if CAS failed
-                    // (another thread may have already made space)
-                } else {
-                    // Buffer is full and overwrite is not allowed
+        for (;;) {
+            const size_t deq = dequeue_pos_.load(std::memory_order_acquire);
+            if (pos >= deq && (pos - deq) >= max_items_) {
+                if (!config_.overwrite_old) {
                     stats_.failed_writes.fetch_add(1, std::memory_order_relaxed);
-
-                    // Provide more detailed error information
-                    size_t current_size = size();
-                    return common::VoidResult::err(error_info(monitoring_error_code::storage_full,
-                                     "Ring buffer is full (size: " +
-                                     std::to_string(current_size) +
-                                     "/" + std::to_string(config_.capacity) +
-                                     ", overwrites: " +
-                                     std::to_string(stats_.overwrites.load()) + ")").to_common_error());
+                    const size_t current_size = size();
+                    return common::VoidResult::err(
+                        error_info(monitoring_error_code::storage_full,
+                                   "Ring buffer is full (size: " +
+                                   std::to_string(current_size) +
+                                   "/" + std::to_string(config_.capacity) +
+                                   ", overwrites: " +
+                                   std::to_string(stats_.overwrites.load()) + ")")
+                            .to_common_error());
                 }
+
+                if (!evict_oldest()) {
+                    if (++retry_count > max_retries) {
+                        stats_.failed_writes.fetch_add(1, std::memory_order_relaxed);
+                        return common::VoidResult::err(
+                            error_info(monitoring_error_code::collection_failed,
+                                       "Failed to write to ring buffer after " +
+                                       std::to_string(max_retries) +
+                                       " retries (high contention)")
+                                .to_common_error());
+                    }
+                    stats_.contention_retries.fetch_add(1, std::memory_order_relaxed);
+                }
+                pos = enqueue_pos_.load(std::memory_order_relaxed);
+                continue;
             }
 
-            new_write = (current_write + 1) & get_mask();
+            slot_t& cell = slots_[pos & mask_];
+            const size_t seq = cell.sequence.load(std::memory_order_acquire);
+            const auto diff =
+                static_cast<std::ptrdiff_t>(seq) - static_cast<std::ptrdiff_t>(pos);
 
-            // Prevent infinite loop in case of extreme contention
-            if (++retry_count > max_retries) {
-                stats_.failed_writes.fetch_add(1, std::memory_order_relaxed);
-                return common::VoidResult::err(error_info(monitoring_error_code::collection_failed,
-                                 "Failed to write to ring buffer after " +
-                                 std::to_string(max_retries) + " retries (high contention)").to_common_error());
+            if (diff == 0) {
+                if (enqueue_pos_.compare_exchange_weak(
+                        pos, pos + 1, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+                    // Publish element only after writing data
+                    cell.data = std::move(item);
+                    cell.sequence.store(pos + 1, std::memory_order_release);
+                    return common::ok();
+                }
+                stats_.contention_retries.fetch_add(1, std::memory_order_relaxed);
+            } else if (diff < 0) {
+                if (!config_.overwrite_old) {
+                    const size_t deq_now = dequeue_pos_.load(std::memory_order_acquire);
+                    if (pos >= deq_now && (pos - deq_now) >= max_items_) {
+                        stats_.failed_writes.fetch_add(1, std::memory_order_relaxed);
+                        const size_t current_size = size();
+                        return common::VoidResult::err(
+                            error_info(monitoring_error_code::storage_full,
+                                       "Ring buffer is full (size: " +
+                                       std::to_string(current_size) +
+                                       "/" + std::to_string(config_.capacity) +
+                                       ", overwrites: " +
+                                       std::to_string(stats_.overwrites.load()) + ")")
+                                .to_common_error());
+                    }
+                } else {
+                    (void)evict_oldest();
+                }
+
+                if (++retry_count > max_retries) {
+                    stats_.failed_writes.fetch_add(1, std::memory_order_relaxed);
+                    return common::VoidResult::err(
+                        error_info(monitoring_error_code::collection_failed,
+                                   "Failed to write to ring buffer after " +
+                                   std::to_string(max_retries) +
+                                   " retries (high contention)")
+                            .to_common_error());
+                }
+                stats_.contention_retries.fetch_add(1, std::memory_order_relaxed);
+                std::this_thread::yield();
+                pos = enqueue_pos_.load(std::memory_order_relaxed);
+            } else {
+                if (++retry_count > max_retries) {
+                    stats_.failed_writes.fetch_add(1, std::memory_order_relaxed);
+                    return common::VoidResult::err(
+                        error_info(monitoring_error_code::collection_failed,
+                                   "Failed to write to ring buffer after " +
+                                   std::to_string(max_retries) +
+                                   " retries (high contention)")
+                            .to_common_error());
+                }
+                stats_.contention_retries.fetch_add(1, std::memory_order_relaxed);
+                pos = enqueue_pos_.load(std::memory_order_relaxed);
             }
-
-            // Atomically claim the write slot
-        } while (!write_index_.compare_exchange_weak(current_write, new_write,
-                                                     std::memory_order_acq_rel,
-                                                     std::memory_order_acquire));
-
-        // Write the item to the claimed slot
-        buffer_[current_write] = std::move(item);
-
-        // Memory fence ensures data write completes before index update is visible
-        std::atomic_thread_fence(std::memory_order_release);
-
-        return common::ok();
+        }
     }
 
     /**
@@ -312,18 +384,14 @@ public:
         }
 
         size_t written = 0;
-        size_t failed = 0;
 
         for (auto& item : items) {
             auto result = write(std::move(item));
             if (result.is_ok()) {
                 ++written;
-            } else {
-                ++failed;
+            } else if (!config_.overwrite_old) {
                 // Stop on first failure if not overwriting to prevent data loss
-                if (!config_.overwrite_old) {
-                    break;
-                }
+                break;
             }
         }
 
@@ -338,23 +406,43 @@ public:
     common::VoidResult read(T& item) {
         stats_.total_reads.fetch_add(1, std::memory_order_relaxed);
 
-        size_t current_read = read_index_.load(std::memory_order_acquire);
-        size_t current_write = write_index_.load(std::memory_order_acquire);
+        size_t pos = dequeue_pos_.load(std::memory_order_acquire);
+        constexpr size_t max_retries = 4096;
+        size_t retry_count = 0;
 
-        if (is_empty_unsafe(current_write, current_read)) {
-            stats_.failed_reads.fetch_add(1, std::memory_order_relaxed);
-            return common::VoidResult::err(error_info(monitoring_error_code::collection_failed,
-                             "Ring buffer is empty").to_common_error());
+        for (;;) {
+            slot_t& cell = slots_[pos & mask_];
+            const size_t seq = cell.sequence.load(std::memory_order_acquire);
+            const auto diff =
+                static_cast<std::ptrdiff_t>(seq) - static_cast<std::ptrdiff_t>(pos + 1);
+
+            if (diff == 0) {
+                if (dequeue_pos_.compare_exchange_weak(
+                        pos, pos + 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
+                    item = std::move(cell.data);
+                    cell.sequence.store(pos + config_.capacity, std::memory_order_release);
+                    return common::ok();
+                }
+            } else if (diff < 0) {
+                const size_t enq = enqueue_pos_.load(std::memory_order_acquire);
+                if (pos >= enq) {
+                    stats_.failed_reads.fetch_add(1, std::memory_order_relaxed);
+                    return common::VoidResult::err(
+                        error_info(monitoring_error_code::collection_failed,
+                                   "Ring buffer is empty").to_common_error());
+                }
+                if (++retry_count > max_retries) {
+                    stats_.failed_reads.fetch_add(1, std::memory_order_relaxed);
+                    return common::VoidResult::err(
+                        error_info(monitoring_error_code::collection_failed,
+                                   "Ring buffer is empty").to_common_error());
+                }
+                std::this_thread::yield();
+                pos = dequeue_pos_.load(std::memory_order_acquire);
+            } else {
+                pos = dequeue_pos_.load(std::memory_order_acquire);
+            }
         }
-
-        // Read the item
-        item = std::move(buffer_[current_read]);
-
-        // Update read index
-        size_t new_read = (current_read + 1) & get_mask();
-        read_index_.store(new_read, std::memory_order_release);
-
-        return common::ok();
     }
 
     /**
@@ -368,7 +456,7 @@ public:
             return 0;
         }
 
-        size_t batch_size = std::min(max_count, config_.batch_size);
+        size_t batch_size = (std::min)(max_count, config_.batch_size);
         items.reserve(items.size() + batch_size);
 
         size_t read_count = 0;
@@ -393,32 +481,44 @@ public:
      * @return Result indicating success or failure
      */
     common::VoidResult peek(T& item) const {
-        size_t current_read = read_index_.load(std::memory_order_acquire);
-        size_t current_write = write_index_.load(std::memory_order_acquire);
-
-        if (is_empty_unsafe(current_write, current_read)) {
-            return common::VoidResult::err(error_info(monitoring_error_code::collection_failed,
-                             "Ring buffer is empty").to_common_error());
+        size_t pos = dequeue_pos_.load(std::memory_order_acquire);
+        for (size_t attempts = 0; attempts < 1024; ++attempts) {
+            const slot_t& cell = slots_[pos & mask_];
+            const size_t seq = cell.sequence.load(std::memory_order_acquire);
+            const auto diff =
+                static_cast<std::ptrdiff_t>(seq) - static_cast<std::ptrdiff_t>(pos + 1);
+            if (diff == 0) {
+                item = cell.data; // Copy, don't move
+                return common::ok();
+            }
+            if (diff < 0) {
+                const size_t enq = enqueue_pos_.load(std::memory_order_acquire);
+                if (pos >= enq) {
+                    return common::VoidResult::err(
+                        error_info(monitoring_error_code::collection_failed,
+                                   "Ring buffer is empty").to_common_error());
+                }
+                std::this_thread::yield();
+                pos = dequeue_pos_.load(std::memory_order_acquire);
+            } else {
+                pos = dequeue_pos_.load(std::memory_order_acquire);
+            }
         }
-
-        item = buffer_[current_read]; // Copy, don't move
-        return common::ok();
+        return common::VoidResult::err(
+            error_info(monitoring_error_code::collection_failed,
+                       "Ring buffer is empty").to_common_error());
     }
 
     /**
      * @brief Get current number of elements in buffer
      */
     size_t size() const noexcept {
-        size_t write_idx = write_index_.load(std::memory_order_acquire);
-        size_t read_idx = read_index_.load(std::memory_order_acquire);
-
-        // Handle wraparound correctly
-        if (write_idx >= read_idx) {
-            return write_idx - read_idx;
-        } else {
-            // Wraparound case: write has wrapped around but read hasn't
-            return config_.capacity - read_idx + write_idx;
+        const size_t deq = dequeue_pos_.load(std::memory_order_acquire);
+        const size_t enq = enqueue_pos_.load(std::memory_order_acquire);
+        if (enq <= deq) {
+            return 0;
         }
+        return (std::min)(enq - deq, max_items_);
     }
 
     /**
@@ -432,9 +532,7 @@ public:
      * @brief Check if buffer is full
      */
     bool full() const noexcept {
-        size_t write_idx = write_index_.load(std::memory_order_acquire);
-        size_t read_idx = read_index_.load(std::memory_order_acquire);
-        return is_full_unsafe(write_idx, read_idx);
+        return size() >= max_items_;
     }
 
     /**
@@ -448,8 +546,10 @@ public:
      * @brief Clear all elements in the buffer
      */
     void clear() noexcept {
-        write_index_.store(0, std::memory_order_release);
-        read_index_.store(0, std::memory_order_release);
+        enqueue_pos_.store(0, std::memory_order_relaxed);
+        dequeue_pos_.store(0, std::memory_order_relaxed);
+        init_slots();
+        std::atomic_thread_fence(std::memory_order_release);
     }
 
     /**
