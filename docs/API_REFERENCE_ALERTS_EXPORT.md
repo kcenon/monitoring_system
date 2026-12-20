@@ -1,5 +1,5 @@
 ---
-doc_id: "MON-API-ALERT-001"
+doc_id: "MON-API-006"
 doc_title: "Monitoring System API Reference - Alerts, Exporters, Tracing"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
@@ -31,7 +31,7 @@ For collector classes, see [API_REFERENCE_COLLECTORS.md](API_REFERENCE_COLLECTOR
 
 
 ### Health Monitor
-**Header:** `sources/monitoring/health/health_monitor.h`
+**Header:** `include/kcenon/monitoring/health/health_monitor.h`
 
 #### `health_monitor`
 Manages health checks and service dependencies.
@@ -96,7 +96,7 @@ auto check = builder
 ## Distributed Tracing
 
 ### Distributed Tracer
-**Header:** `sources/monitoring/tracing/distributed_tracer.h`
+**Header:** `include/kcenon/monitoring/tracing/distributed_tracer.h`
 
 #### `distributed_tracer`
 Manages distributed traces across services.
@@ -164,7 +164,7 @@ TRACE_CHILD_SPAN(parent_span, "nested_operation");
 ## Storage Backends
 
 ### Storage Backend Interface
-**Header:** `sources/monitoring/storage/storage_backends.h`
+**Header:** `include/kcenon/monitoring/storage/storage_backends.h`
 
 #### `storage_backend`
 Abstract base class for all storage implementations.
@@ -212,7 +212,7 @@ auto storage = storage_factory::create(storage_backend_type::sqlite, config);
 ## Stream Processing
 
 ### Stream Aggregator
-**Header:** `sources/monitoring/stream/stream_aggregator.h`
+**Header:** `include/kcenon/monitoring/utils/stream_aggregator.h`
 
 #### `stream_aggregator`
 Performs real-time aggregation on metric streams.
@@ -254,7 +254,7 @@ enum class aggregation_type {
 ```
 
 ### Buffering Strategies
-**Header:** `sources/monitoring/stream/buffering_strategies.h`
+**Header:** `include/kcenon/monitoring/utils/ring_buffer.h` (public ring buffer with `ring_buffer::create()`; internal strategy helpers live in `src/utils/buffering_strategy.h`)
 
 #### `buffering_strategy`
 Base class for different buffering strategies.
@@ -279,7 +279,7 @@ Available Strategies:
 ## Reliability Features
 
 ### Circuit Breaker
-**Header:** `sources/monitoring/reliability/circuit_breaker.h`
+**Header:** `include/kcenon/monitoring/reliability/circuit_breaker.h`
 
 #### `circuit_breaker<T>`
 Prevents cascading failures by breaking circuits to failing services.
@@ -317,7 +317,7 @@ struct circuit_breaker_config {
 ```
 
 ### Retry Policy
-**Header:** `sources/monitoring/reliability/retry_policy.h`
+**Header:** `include/kcenon/monitoring/reliability/retry_policy.h`
 
 #### `retry_policy<T>`
 Implements retry logic with various strategies.
@@ -348,7 +348,7 @@ enum class retry_strategy {
 ```
 
 ### Error Boundaries
-**Header:** `sources/monitoring/reliability/error_boundaries.h`
+**Header:** `include/kcenon/monitoring/reliability/error_boundary.h`
 
 #### `error_boundary`
 Isolates errors to prevent system-wide failures.
@@ -376,7 +376,7 @@ public:
 ## OpenTelemetry Integration
 
 ### OpenTelemetry Adapter
-**Header:** `sources/monitoring/adapters/opentelemetry_adapter.h`
+**Header:** `include/kcenon/monitoring/exporters/opentelemetry_adapter.h`
 
 #### `opentelemetry_adapter`
 Bridges monitoring system with OpenTelemetry.
@@ -399,7 +399,7 @@ public:
 ```
 
 ### Trace Exporters
-**Header:** `sources/monitoring/exporters/trace_exporters.h`
+**Header:** `include/kcenon/monitoring/exporters/trace_exporters.h` (uses zero-dependency wire encoders in `include/kcenon/monitoring/exporters/internal/{protobuf_wire,jaeger_proto,zipkin_proto}.h`)
 
 Available Exporters:
 - `jaeger_exporter` - Export to Jaeger
@@ -408,7 +408,7 @@ Available Exporters:
 - `console_exporter` - Console output for debugging
 
 ### Metric Exporters
-**Header:** `sources/monitoring/exporters/metric_exporters.h`
+**Header:** `include/kcenon/monitoring/exporters/metric_exporters.h`
 
 Available Exporters:
 - `prometheus_exporter` - Prometheus format

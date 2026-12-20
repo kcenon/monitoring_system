@@ -2,19 +2,18 @@
 doc_id: "MON-ARCH-002"
 doc_title: "Architecture"
 doc_version: "1.0.0"
-doc_date: "2026-04-04"
+doc_date: "2026-12-20"
 doc_status: "Released"
 project: "monitoring_system"
 category: "ARCH"
 ---
 
-Architecture Overview
-=====================
+# Architecture Overview
 
 > **Language:** **English** | [한국어](ARCHITECTURE.kr.md)
 
-**Version**: 0.4.0.0
-**Last Updated**: 2026-02-09
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
 
 ## Purpose
 
@@ -48,92 +47,19 @@ monitoring_system provides metrics collection, storage, analysis, health checks,
 
 The system comprises 15+ modules organized in a layered architecture. Dependencies flow downward; higher layers depend on lower layers but never the reverse.
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        Application Layer                            │
-│   Examples  •  User Code  •  Test Suite  •  Benchmarks              │
-└──────────────────────────────┬──────────────────────────────────────┘
-                               │
-┌──────────────────────────────▼──────────────────────────────────────┐
-│                     Collectors & Plugins                             │
-│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐  │
-│  │  Core Collectors  │  │ Hardware Plugin  │  │ Container Plugin │  │
-│  │  (6 built-in)     │  │ (battery, GPU,   │  │ (Docker, cgroups,│  │
-│  │                   │  │  power, temp)    │  │  SMART)          │  │
-│  └────────┬─────────┘  └────────┬─────────┘  └────────┬─────────┘  │
-│           └──────────────┬──────┴──────────────────────┘            │
-│                          ▼                                          │
-│                   collector_base<T>  (CRTP)                         │
-└──────────────────────────┬──────────────────────────────────────────┘
-                           │
-┌──────────────────────────▼──────────────────────────────────────────┐
-│                        Core Module                                   │
-│  ┌────────────┐  ┌────────────┐  ┌───────────────┐  ┌───────────┐  │
-│  │ central_   │  │ event_bus  │  │ safe_event_   │  │performance│  │
-│  │ collector  │  │            │  │ dispatcher    │  │ _monitor  │  │
-│  └──────┬─────┘  └──────┬─────┘  └───────┬───────┘  └─────┬─────┘  │
-│         │               │                │                │         │
-│  ┌──────▼─────┐  ┌──────▼─────┐  ┌───────▼───────┐                 │
-│  │thread_local│  │event_types │  │ result_types  │                  │
-│  │ _buffer    │  │            │  │ error_codes   │                  │
-│  └────────────┘  └────────────┘  └───────────────┘                  │
-└──────────────────────────┬──────────────────────────────────────────┘
-                           │
-┌──────────────────────────▼──────────────────────────────────────────┐
-│                     Interfaces & Concepts                            │
-│  ┌──────────────┐ ┌───────────────┐ ┌────────────┐ ┌────────────┐  │
-│  │ monitoring_  │ │metric_collector│ │monitorable │ │event_bus_  │  │
-│  │ core         │ │_interface     │ │_interface   │ │interface   │  │
-│  └──────────────┘ └───────────────┘ └────────────┘ └────────────┘  │
-│  ┌──────────────┐ ┌───────────────┐                                 │
-│  │ observer_    │ │ monitoring_   │  (C++20 concepts: 14 concepts)  │
-│  │ interface    │ │ concepts.h    │                                  │
-│  └──────────────┘ └───────────────┘                                 │
-└──────────────────────────┬──────────────────────────────────────────┘
-                           │
-         ┌─────────────────┼─────────────────────┐
-         │                 │                     │
-┌────────▼───────┐ ┌──────▼───────┐  ┌──────────▼──────────┐
-│  Support Layer │ │ Export Layer  │  │  Cross-System       │
-│                │ │              │  │  Integration         │
-│ • storage/     │ │ • exporters/ │  │                      │
-│ • reliability/ │ │   - OTLP     │  │ • adapters/          │
-│ • alert/       │ │   - HTTP     │  │   - thread_system    │
-│ • tracing/     │ │   - gRPC     │  │   - logger_system    │
-│ • health/      │ │   - UDP      │  │   - common_system    │
-│ • optimization/│ │              │  │                      │
-│ • adaptive/    │ │              │  │ • di/                │
-│ • context/     │ │              │  │   - service_registry │
-└────────────────┘ └──────────────┘  └─────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/diagrams/module-dependency-layers-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/diagrams/module-dependency-layers.svg">
+  <img src="./assets/diagrams/module-dependency-layers.svg" alt="monitoring_system module dependency layers from application layer down to interfaces, support, exporters, and adapters">
+</picture>
 
 ### Data Flow: Collection to Export
 
-```
-[Application Code]
-        │
-        ▼  record()
-┌──────────────────┐   flush()    ┌───────────────────┐
-│  thread_local_   │ ──────────►  │  central_         │
-│  buffer          │  (per-thread) │  collector        │
-│  (lock-free,     │              │  (shared_mutex,   │
-│   ~5-10 ns/op)   │              │   LRU eviction)   │
-└──────────────────┘              └────────┬──────────┘
-                                           │ aggregated profiles
-                                           ▼
-                                  ┌───────────────────┐
-                                  │  event_bus        │
-                                  │  (pub/sub,        │
-                                  │   priority queue) │
-                                  └────────┬──────────┘
-                           ┌───────────────┼───────────────┐
-                           ▼               ▼               ▼
-                    ┌────────────┐  ┌────────────┐  ┌────────────┐
-                    │  Storage   │  │  Exporters │  │  Alert     │
-                    │  Backend   │  │  (OTLP,    │  │  Pipeline  │
-                    │            │  │   HTTP)    │  │            │
-                    └────────────┘  └────────────┘  └────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/diagrams/telemetry-collection-pipeline-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/diagrams/telemetry-collection-pipeline.svg">
+  <img src="./assets/diagrams/telemetry-collection-pipeline.svg" alt="monitoring_system telemetry collection, batching, event bus, and sink export pipeline">
+</picture>
 
 ### Event Bus Pub/Sub Topology
 
@@ -506,42 +432,42 @@ The interface layer defines the contracts that all components implement:
 └────────┬───────────┘      └────────┬───────────────┘
          │                           │
          ▼                           ▼
-┌────────────────────┐      ┌────────────────────────┐
-│thread_system_      │      │logger_system_          │
-│adapter             │      │adapter                 │
-│                    │      │                        │
-│Converts thread pool│      │Converts logger         │
-│metrics → monitoring│      │metrics → monitoring    │
-│metrics             │      │metrics                 │
-│                    │      │                        │
-│Graceful fallback   │      │Graceful fallback       │
-│when not present    │      │when not present        │
-└────────┬───────────┘      └────────┬───────────────┘
-         │                           │
-         └────────────┬──────────────┘
-                      ▼
-            ┌───────────────────┐
-            │ monitoring_system │
-            │ (Tier 3)         │
-            └───────────────────┘
+┌────────────────────────────┐ ┌────────────────────────────┐
+│thread_to_monitoring_adapter│ │logger_to_monitoring_adapter│
+│                            │ │                            │
+│Resolves IMonitorable via   │ │Runtime DI via common::     │
+│thread::service_container   │ │interfaces::ILogger         │
+│                            │ │                            │
+│Graceful fallback           │ │Graceful fallback           │
+│when not present            │ │when not present            │
+└────────┬───────────────────┘ └────────┬───────────────────┘
+         │                              │
+         └───────────────┬──────────────┘
+                         ▼
+            ┌───────────────────────────┐
+            │    monitoring_system      │
+            │    (Tier 3)               │
+            └───────────────────────────┘
 ```
 
-**Available adapters:**
+**Available adapters (`include/kcenon/monitoring/adapters/`):**
 
-| Adapter | Source System | Purpose |
-|---------|-------------|---------|
-| `thread_system_adapter` | thread_system | Thread pool metrics → monitoring metrics |
-| `logger_system_adapter` | logger_system | Logger throughput → monitoring metrics |
-| `common_system_adapter` | common_system | Shared `IMonitor`/`ILogger` interfaces |
-| `monitor_adapter` | Base adapter | Abstract adapter for custom integrations |
-| `performance_monitor_adapter` | monitoring_system | Performance metrics bridge |
+| Adapter | Header | Purpose |
+|---------|--------|---------|
+| `thread_to_monitoring_adapter` | `adapters/thread_to_monitoring_adapter.h` | Thread pool `IMonitorable` metrics -> monitoring metrics |
+| `logger_to_monitoring_adapter` | `adapters/logger_to_monitoring_adapter.h` | Runtime-bound `common::interfaces::ILogger` -> monitoring metrics |
+| `common_system_monitor_adapter` | `adapters/common_to_monitoring_adapter.h` | Exposes `monitoring_interface` as `common::interfaces::IMonitor` |
+| `monitor_adapter` | `adapters/monitoring_to_common_adapter.h` | Exposes `monitor` / `metrics_collector` as `common::interfaces::IMonitor` |
+| `performance_monitor_adapter` | `adapters/performance_monitor_adapter.h` | `IMonitor` bridge (`create()` and `make_monitor_adapter()` return `Result`) |
+
+Umbrella headers `common_adapters.h`, `thread_adapters.h`, and `logger_adapters.h` consolidate includes for downstream consumers.
 
 **Integration topology:**
 
 ```
-thread_system ──(metrics)──► monitoring_system ◄──(metrics)── logger_system
-        │                                      │
-        └──── application components ──────────┘
+thread_system ──(IMonitorable)──► monitoring_system ◄──(ILogger DI)── logger_system
+        │                                                       │
+        └──────────────── application components ───────────────┘
 ```
 
 ### Dependency Injection
@@ -652,26 +578,18 @@ thread_system ──(metrics)──► monitoring_system ◄──(metrics)─�
 
 ## Ecosystem Dependencies
 
-monitoring_system sits at **Tier 3** in the kcenon ecosystem, providing observability.
+monitoring_system sits at **Tier 3** in the 14-repository kcenon ecosystem, providing observability.
 
-```mermaid
-graph TD
-    A[common_system] --> B[thread_system]
-    A --> C[container_system]
-    B --> D[logger_system]
-    B --> E[monitoring_system]
-    D --> F[database_system]
-    E --> F
-    F --> G[network_system]
-    G --> H[pacs_system]
-
-    style E fill:#f9f,stroke:#333,stroke-width:3px
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/diagrams/ecosystem-self-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/diagrams/ecosystem-self.svg">
+  <img src="./assets/diagrams/ecosystem-self.svg" alt="kcenon 14-repository ecosystem topology highlighting monitoring_system">
+</picture>
 
 > **Ecosystem reference**:
-> [common_system](https://github.com/kcenon/common_system) — Tier 0: IMonitor, event bus, Result&lt;T&gt;
+> [common_system](https://github.com/kcenon/common_system) — Tier 0: `IMonitor`, `ILogger`, event bus, `Result<T>`
 > [thread_system](https://github.com/kcenon/thread_system) — Tier 1: Thread pool for async collection
-> [logger_system](https://github.com/kcenon/logger_system) — Tier 2: Logging integration (optional)
+> [logger_system](https://github.com/kcenon/logger_system) — Tier 2: Logging integration (optional, runtime DI)
 > [network_system](https://github.com/kcenon/network_system) — Tier 4: HTTP exporter transport (optional)
 
 ---
@@ -685,13 +603,13 @@ include/kcenon/monitoring/
 ├── core/                    # Core pipeline (9 headers)
 ├── interfaces/              # Abstract contracts (6 headers)
 ├── concepts/                # C++20 concepts (1 header)
-├── collectors/              # Metric collectors (18 headers)
+├── collectors/              # Metric collectors (16 headers)
 ├── plugins/                 # Optional plugins (6 headers)
 │   ├── hardware/            # Battery, power, temp, GPU
 │   └── container/           # Docker, SMART
 ├── storage/                 # Storage backends (1 header, 5 backends)
-├── exporters/               # Data export (7 headers)
-├── adapters/                # Cross-system adapters (10 headers)
+├── exporters/               # Data export (7 headers + 3 internal/ wire codecs)
+├── adapters/                # Cross-system adapters (9 headers)
 ├── reliability/             # Fault tolerance (7 headers)
 ├── alert/                   # Alert pipeline (7 headers)
 ├── tracing/                 # Distributed tracing (2 headers)
@@ -708,11 +626,12 @@ include/kcenon/monitoring/
 
 ### Build & Options
 
-- **Standard**: C++20 (CMake 3.20+)
-- **Dependencies**: common_system (required), thread_system (required), logger_system (optional)
-- **Optional flags**: `MONITORING_BUILD_HARDWARE_PLUGIN`, `MONITORING_BUILD_CONTAINER_PLUGIN`, `MONITORING_WITH_GRPC`, `MONITORING_WITH_NETWORK_SYSTEM`
+- **Standard**: C++20 (CMake 3.20+, 3.28+ for `MONITORING_ENABLE_MODULES`)
+- **Required dependencies**: `common_system` (`KCENON_WITH_COMMON_SYSTEM=ON`), `thread_system` (`KCENON_WITH_THREAD_SYSTEM=ON`)
+- **Optional dependencies**: `logger_system` (`KCENON_WITH_LOGGER_SYSTEM=OFF`), `network_system` (`KCENON_WITH_NETWORK_SYSTEM=OFF`), gRPC (`MONITORING_WITH_GRPC=OFF`)
+- **Optional plugins**: `MONITORING_BUILD_HARDWARE_PLUGIN=OFF`, `MONITORING_BUILD_CONTAINER_PLUGIN=OFF`
 - **Platforms**: Linux, macOS, Windows (cross-platform CI verified)
-- **Sanitizers**: ASan, TSan, UBSan support via CMake options
+- **Sanitizers**: `MONITORING_ENABLE_ASAN`, `MONITORING_ENABLE_TSAN`, `MONITORING_ENABLE_UBSAN` (ASan and TSan cannot be combined)
 
 ### Design Principles
 
@@ -724,4 +643,4 @@ include/kcenon/monitoring/
 
 ---
 
-*Last Updated: 2026-02-09*
+*Last Updated: 2026-12-20*

@@ -3,10 +3,12 @@ doc_id: "MON-ARCH-005"
 doc_title: "Monitoring System Architecture Guide"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "monitoring_system"
 category: "ARCH"
 ---
+
+> **Deprecated / Archived** (2026-12-20): Superseded by [`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md).
 
 # Monitoring System Architecture Guide
 

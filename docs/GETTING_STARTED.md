@@ -1,3 +1,13 @@
+---
+doc_id: "MON-GUID-025"
+doc_title: "Getting Started with monitoring_system"
+doc_version: "1.0.0"
+doc_date: "2026-12-20"
+doc_status: "Released"
+project: "monitoring_system"
+category: "GUID"
+---
+
 # Getting Started with monitoring_system
 
 A step-by-step guide to using `monitoring_system` -- from installation through
@@ -12,7 +22,7 @@ development.
 | CMake | 3.20 | 3.28+ |
 | GCC | 13 | 13+ |
 | Clang | 17 | 17+ |
-| Apple Clang | 14 | 15+ |
+| Apple Clang | 15 | 15+ |
 | MSVC | 2022 (17.0) | 2022 (17.8+) |
 
 **Required dependencies**:
@@ -36,7 +46,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(monitoring_system)
 
-target_link_libraries(your_target PRIVATE monitoring_system)
+target_link_libraries(your_target PRIVATE monitoring_system::monitoring_system)
 ```
 
 ### Option B -- Clone and build locally
@@ -62,7 +72,7 @@ Then in your `CMakeLists.txt`:
 
 ```cmake
 add_subdirectory(external/monitoring_system)
-target_link_libraries(your_target PRIVATE monitoring_system)
+target_link_libraries(your_target PRIVATE monitoring_system::monitoring_system)
 ```
 
 ## First Collector

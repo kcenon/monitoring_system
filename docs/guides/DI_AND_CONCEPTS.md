@@ -949,7 +949,7 @@ note: candidate template ignored: requirement 'std::is_arithmetic_v<std::string>
 | GCC | 13+ | `-std=c++20` |
 | Clang | 17+ | `-std=c++20` |
 | MSVC | 2022+ (19.30+) | `/std:c++20` |
-| Apple Clang | 14+ | `-std=c++20` |
+| Apple Clang | 15+ | `-std=c++20` |
 
 > **Note**: The concepts are only available when `KCENON_HAS_COMMON_SYSTEM` is defined, as they may extend common_system concepts.
 
@@ -957,7 +957,7 @@ note: candidate template ignored: requirement 'std::is_arithmetic_v<std::string>
 
 ## 4. Adaptive Monitor
 
-> **Source**: [`adaptive/adaptive_monitor.h`](../../include/kcenon/monitoring/adaptive/adaptive_monitor.h) → [`src/impl/adaptive_monitor.h`](../../src/impl/adaptive_monitor.h) (627 lines)
+> **Source**: [`adaptive/adaptive_monitor.h`](../../include/kcenon/monitoring/adaptive/adaptive_monitor.h) → [`src/core/adaptive_monitor.cpp`](../../src/core/adaptive_monitor.cpp)
 
 The adaptive monitor automatically adjusts collection intervals and sampling rates based on current system load, preventing the monitoring system from becoming a performance bottleneck under stress.
 

@@ -12,8 +12,8 @@ category: "PROJ"
 
 > **SSOT**: This document is the single source of truth for **Monitoring System - Project Structure**.
 
-**Version**: 0.4.0.0
-**Last Updated**: 2026-01-22
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
 
 ---
 
@@ -40,13 +40,16 @@ The monitoring system follows a modular, interface-based architecture with clear
 ```
 monitoring_system/
 ├── include/kcenon/monitoring/   # Public headers (API surface)
-│   ├── adapters/                # System integration adapters
-│   │   ├── common_monitor_adapter.h
-│   │   ├── common_system_adapter.h
-│   │   ├── logger_system_adapter.h
+│   ├── adapters/                # System integration adapters (9 headers)
+│   │   ├── common_adapters.h
+│   │   ├── common_to_monitoring_adapter.h
+│   │   ├── logger_adapters.h
+│   │   ├── logger_to_monitoring_adapter.h
 │   │   ├── monitor_adapter.h
+│   │   ├── monitoring_to_common_adapter.h
 │   │   ├── performance_monitor_adapter.h
-│   │   └── thread_system_adapter.h
+│   │   ├── thread_adapters.h
+│   │   └── thread_to_monitoring_adapter.h
 │   ├── adaptive/                # Adaptive monitoring
 │   │   └── adaptive_monitor.h
 │   ├── collectors/              # Metric collectors (core + optional plugins)

@@ -12,8 +12,8 @@ category: "QUAL"
 
 > **SSOT**: This document is the single source of truth for **Reliability Patterns Usage Guide**.
 
-> **Version**: 0.4.0.0
-> **Last Updated**: 2026-02-09
+> **Version**: 1.0.0
+> **Last Updated**: 2026-12-20
 > **Parent Epic**: [Documentation Gap Analysis](https://github.com/kcenon/common_system/issues/325)
 > **Related Issue**: [#458](https://github.com/kcenon/monitoring_system/issues/458)
 
@@ -100,27 +100,11 @@ subsequent requests until a recovery period elapses.
 
 ### 2.1 State Machine
 
-```
-         success                failure count
-    ┌───────────┐          reaches threshold
-    │           │                 │
-    ▼           │                 ▼
- ┌──────┐      │            ┌──────┐
- │CLOSED│──────┘            │ OPEN │
- └──┬───┘                   └──┬───┘
-    │                           │
-    │  All requests             │  All requests
-    │  are allowed              │  are rejected
-    │                           │
-    │                           │  timeout expires
-    │      success              │
-    │   (success_threshold      ▼
-    │    consecutive)     ┌───────────┐
-    └─────────────────────│ HALF_OPEN │
-                          └───────────┘
-                           Limited requests
-                           allowed to test
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/circuit-breaker-states-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="../assets/diagrams/circuit-breaker-states.svg">
+  <img src="../assets/diagrams/circuit-breaker-states.svg" alt="Circuit breaker state machine with CLOSED, OPEN, and HALF_OPEN states and recovery transitions">
+</picture>
 
 | State | Behavior | Transition |
 |-------|----------|------------|

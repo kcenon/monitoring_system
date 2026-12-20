@@ -12,8 +12,8 @@ category: "FEAT"
 
 > **SSOT**: This document is the index page for the monitoring system feature documentation, split across three sub-documents for easier navigation.
 
-**Version**: 0.4.0.0
-**Last Updated**: 2026-02-08
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
 
 ## Sub-Documents
 

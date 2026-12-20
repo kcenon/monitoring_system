@@ -1,5 +1,5 @@
 ---
-doc_id: "MON-FEAT-ALERT-001"
+doc_id: "MON-FEAT-003"
 doc_title: "Monitoring System - Alerts, Tracing, and Exporters"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
@@ -12,8 +12,8 @@ category: "FEAT"
 
 > **SSOT**: This document is the single source of truth for **Monitoring System - Alerts, Distributed Tracing, and Exporters**.
 
-**Version**: 0.4.0.0
-**Last Updated**: 2026-02-08
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
 
 ## Overview
 

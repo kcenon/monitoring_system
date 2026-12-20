@@ -1,5 +1,5 @@
 ---
-doc_id: "MON-API-CORE-001"
+doc_id: "MON-API-008"
 doc_title: "Monitoring System API Reference - Core"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
@@ -15,9 +15,7 @@ category: "API"
 For collector class APIs, see [API_REFERENCE_COLLECTORS.md](API_REFERENCE_COLLECTORS.md).
 For alerts, exporters, tracing, reliability, and storage APIs, see [API_REFERENCE_ALERTS_EXPORT.md](API_REFERENCE_ALERTS_EXPORT.md).
 
-**Phase 4 - Current Implementation Status**
-
-This document describes the **actually implemented** APIs and interfaces in the monitoring system Phase 4. Items marked with *(Stub Implementation)* provide functional interfaces but with simplified implementations as foundation for future development.
+**Version**: 1.0.0 — Updated API Status (see [SUPPORT_STATUS.md](SUPPORT_STATUS.md) for per-component classification).
 
 ## Table of Contents
 
@@ -167,8 +165,8 @@ struct context_metadata {
 };
 ```
 
-### Dependency Injection Container **Fully Implemented**
-**Header:** `include/kcenon/monitoring/di/di_container.h`
+### Service Registration and Dependency Injection **Fully Implemented**
+**Header:** `include/kcenon/monitoring/di/service_registration.h`
 
 #### `di_container`
 Lightweight dependency injection container for managing service instances. **Fully tested with 9 passing tests.**
@@ -267,7 +265,7 @@ public:
 ## Performance Monitoring
 
 ### Performance Monitor
-**Header:** `sources/monitoring/performance/performance_monitor.h`
+**Header:** `include/kcenon/monitoring/core/performance_monitor.h`
 
 #### `performance_monitor`
 Monitors system and application performance metrics.
@@ -308,8 +306,8 @@ public:
 };
 ```
 
-### Adaptive Optimizer
-**Header:** `sources/monitoring/performance/adaptive_optimizer.h`
+### Adaptive Monitor
+**Header:** `include/kcenon/monitoring/adaptive/adaptive_monitor.h`
 
 #### `adaptive_optimizer`
 Dynamically optimizes monitoring parameters based on system load.
@@ -449,12 +447,36 @@ monitor.register_check("service",
 
 ---
 
+### v1.0.0 Result-Based Factories & Adapters
+
+Version `1.0.0` provides non-throwing static `create()` factories and Result-returning adapter helpers:
+
+```cpp
+// metric_factory (include/kcenon/monitoring/factory/metric_factory.h)
+auto& factory = metric_factory::instance();
+create_result res = factory.create("system_resource_collector", {{"enabled", "true"}});
+if (res) {
+    auto& collector = res.collector;
+}
+std::unique_ptr<collector_interface> ptr = factory.create_or_null("system_resource_collector");
+
+// Storage & buffer static create() factories (include/kcenon/monitoring/utils/)
+auto rb = ring_buffer::create(ring_buffer_config{});
+auto ms = metric_storage::create(metric_storage_config{});
+auto ts = time_series_buffer<double>::create(time_series_buffer_config{});
+
+// Adapter factories (include/kcenon/monitoring/adapters/performance_monitor_adapter.h)
+auto mon = std::make_shared<performance_monitor>("my_service");
+auto adapter_res = performance_monitor_adapter::create(mon);
+auto imonitor_res = make_monitor_adapter(mon);  // Result<std::shared_ptr<common::interfaces::IMonitor>>
+```
+
 ## Version Compatibility
 
 - C++20 required (C++17 no longer supported)
 - Thread support required
 - C++20 Concepts used for type-safe APIs with clear error messages
-- Compatible with: GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 14+
+- Compatible with: GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 15+
 
 ## C++20 Concepts
 
@@ -666,11 +688,11 @@ Phase 4 focuses on **core foundation stability** rather than feature completenes
 - [API_REFERENCE.md](API_REFERENCE.md) - API Reference index
 - [API_REFERENCE_COLLECTORS.md](API_REFERENCE_COLLECTORS.md) - Collector class APIs
 - [API_REFERENCE_ALERTS_EXPORT.md](API_REFERENCE_ALERTS_EXPORT.md) - Alerts, exporters, tracing, reliability, storage APIs
-- [Phase 4 Documentation](advanced/ARCHITECTURE_GUIDE.md) - Phase 4 implementation status and architecture decisions
-- [Architecture Guide](ARCHITECTURE.md) - System design and patterns
+- [Architecture Guide](ARCHITECTURE.md) - System design, module layers, and patterns
+- [Support Status](SUPPORT_STATUS.md) - Verified component support matrix
 - [Examples](../examples/) - Working code examples
-- [Changelog](CHANGELOG.md) - Version history and changes
+- [Changelog](../CHANGELOG.md) - Version history and changes
 
 ---
 
-*Last Updated: 2026-02-08*
+*Last Updated: 2026-12-20*

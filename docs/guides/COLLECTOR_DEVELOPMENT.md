@@ -14,8 +14,8 @@ category: "GUID"
 
 > **Language:** **English** <!-- TODO: COLLECTOR_DEVELOPMENT.kr.md not available -->
 
-**Version**: 0.4.0.0
-**Last Updated**: 2026-02-09
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
 
 ## Purpose
 

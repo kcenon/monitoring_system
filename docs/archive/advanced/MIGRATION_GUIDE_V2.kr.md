@@ -3,10 +3,12 @@ doc_id: "MON-MIGR-002"
 doc_title: "마이그레이션 가이드: 인터페이스 기반 아키텍처"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "monitoring_system"
 category: "MIGR"
 ---
+
+> **Deprecated / Archived** (2026-12-20): Historical v2 migration notes; see [`docs/API_REFERENCE.kr.md`](../../API_REFERENCE.kr.md) and [`docs/guides/NAMESPACE_MIGRATION.kr.md`](../../guides/NAMESPACE_MIGRATION.kr.md).
 
 # 마이그레이션 가이드: 인터페이스 기반 아키텍처
 

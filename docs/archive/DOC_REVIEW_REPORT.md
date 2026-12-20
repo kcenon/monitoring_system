@@ -1,3 +1,5 @@
+> **Deprecated / Archived** (2026-12-20): Historical documentation audit report; see `docs/README.md` for the active SSOT registry.
+
 # Document Review Report - monitoring_system
 
 **Generated**: 2026-04-14
