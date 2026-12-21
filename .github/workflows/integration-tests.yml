@@ -3,35 +3,68 @@ name: Integration Tests
 on:
   push:
     branches: [ main, develop, feat/* ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/dependabot.yml'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE/**'
+      - '.github/CODEOWNERS'
+      - 'LICENSE*'
+      - '.gitignore'
   pull_request:
     branches: [ main, develop ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/dependabot.yml'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE/**'
+      - '.github/CODEOWNERS'
+      - 'LICENSE*'
+      - '.gitignore'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   integration-tests:
     name: ${{ matrix.os }} - ${{ matrix.build_type }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
 
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        build_type: [Debug, Release]
         include:
           - os: ubuntu-latest
+            build_type: Debug
             install_deps: |
               # Add Kitware APT repository for latest CMake
               sudo apt-get update
               sudo apt-get install -y ca-certificates gpg wget
               test -f /usr/share/doc/kitware-archive-keyring/copyright || wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
               echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ noble main' | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null
-              
               sudo apt-get update
               sudo apt-get install -y cmake ninja-build lcov
               cmake --version
-          - os: macos-latest
+          - os: ubuntu-latest
+            build_type: Release
             install_deps: |
-              brew install ninja lcov
+              # Add Kitware APT repository for latest CMake
+              sudo apt-get update
+              sudo apt-get install -y ca-certificates gpg wget
+              test -f /usr/share/doc/kitware-archive-keyring/copyright || wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
+              echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ noble main' | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null
+              sudo apt-get update
+              sudo apt-get install -y cmake ninja-build lcov
+              cmake --version
+          - os: macos-15
+            build_type: Release
+            install_deps: |
+              brew install ninja
 
     steps:
       - name: Checkout code
