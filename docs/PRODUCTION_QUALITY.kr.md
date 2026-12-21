@@ -14,9 +14,9 @@ category: "QUAL"
 
 **언어:** [English](PRODUCTION_QUALITY.md) | **한국어**
 
-**버전**: 0.1.0
-**최종 업데이트**: 2025-11-28
-**등급**: **A** (개발 중)
+**버전**: 1.0.0
+**최종 업데이트**: 2026-12-20
+**등급**: **A** (검증된 릴리스 / 새니타이저 기준선)
 
 ---
 
@@ -43,9 +43,9 @@ monitoring system은 포괄적인 품질 보증을 통해 **등급 A (개발 중
 #### 메인 CI 파이프라인
 
 **테스트된 플랫폼**:
-- **Linux**: Ubuntu 22.04+ (GCC 13+, Clang 17+)
-- **macOS**: macOS 12+ (Apple Clang 14+)
-- **Windows**: Windows Server 2022 (MSVC 2022, MSYS2)
+- **Linux**: Ubuntu 24.04 (GCC 13+, Clang 17+)
+- **macOS**: macOS 15 (Apple Clang 15+)
+- **Windows**: Windows Server 2022 (MSVC 2022)
 
 **빌드 구성**:
 - **Debug**: 전체 디버깅 심볼, 새니타이저 활성화
@@ -71,6 +71,17 @@ monitoring system은 포괄적인 품질 보증을 통해 **등급 A (개발 중
 | **ThreadSanitizer (TSan)** | 데이터 레이스, 데드락 | ✅ Clean | 0 데이터 레이스 |
 | **UndefinedBehaviorSanitizer (UBSan)** | 정의되지 않은 동작 | ✅ Clean | 0 이슈 |
 | **LeakSanitizer (LSan)** | 메모리 누수 | ✅ Clean | 0 누수 |
+
+**새니타이저 구성** (ASan과 TSan은 상호 배타적이므로 별도 빌드에서 구성해야 합니다):
+```bash
+# AddressSanitizer + UndefinedBehaviorSanitizer
+cmake -B build-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DMONITORING_ENABLE_ASAN=ON -DMONITORING_ENABLE_UBSAN=ON
+
+# ThreadSanitizer (별도 빌드 — ASan과 동시 활성화 불가)
+cmake -B build-tsan -DCMAKE_BUILD_TYPE=Debug \
+  -DMONITORING_ENABLE_TSAN=ON
+```
 
 **지속적 검증**: 모든 커밋 및 풀 리퀘스트
 
@@ -328,8 +339,8 @@ Still reachable: 0 bytes in 0 blocks
 
 ---
 
-**최종 업데이트**: 2025-11-28
-**버전**: 0.1.0
+**최종 업데이트**: 2026-12-20
+**버전**: 1.0.0
 
 ---
 

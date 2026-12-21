@@ -3,10 +3,12 @@ doc_id: "MON-ARCH-006"
 doc_title: "Architecture Issues - Phase 0 식별"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "monitoring_system"
 category: "ARCH"
 ---
+
+> **Deprecated / Archived** (2026-12-20): Superseded by [`docs/KNOWN_ISSUES.md`](../../KNOWN_ISSUES.md).
 
 # Architecture Issues - Phase 0 식별
 

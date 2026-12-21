@@ -3,10 +3,12 @@ doc_id: "MON-ARCH-004"
 doc_title: "Monitoring System 아키텍처 가이드"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "monitoring_system"
 category: "ARCH"
 ---
+
+> **Deprecated / Archived** (2026-12-20): Superseded by [`docs/ARCHITECTURE.kr.md`](../../ARCHITECTURE.kr.md).
 
 # Monitoring System 아키텍처 가이드
 

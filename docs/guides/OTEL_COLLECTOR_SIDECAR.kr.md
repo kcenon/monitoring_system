@@ -18,8 +18,8 @@ category: "INTR"
 
 이 가이드는 monitoring_system의 네이티브 gRPC 지원이 개발 중인 동안 OpenTelemetry Collector를 사이드카로 사용하여 OTLP gRPC 전송 기능을 활성화하는 방법을 설명합니다.
 
-**버전:** 0.2.0.0
-**최종 업데이트:** 2025-01-09
+**버전:** 1.0.0
+**최종 업데이트:** 2026-12-20
 
 ---
 

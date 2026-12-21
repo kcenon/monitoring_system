@@ -15,7 +15,7 @@ Thank you for considering contributing to the Monitoring System! This document p
 
 ### Prerequisites
 
-- C++20 compatible compiler (GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 14+)
+- C++20 compatible compiler (GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 15+)
 - CMake 3.20 or higher
 - Git
 

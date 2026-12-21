@@ -12,9 +12,9 @@ category: "QUAL"
 
 > **SSOT**: This document is the single source of truth for **Monitoring System - Production Quality Metrics**.
 
-**Version**: 0.4.0.0
-**Last Updated**: 2025-11-15
-**Grade**: **A** (Production Ready)
+**Version**: 1.0.0
+**Last Updated**: 2026-12-20
+**Grade**: **A** (Verified Release / Sanitizer Baselines)
 
 ---
 
@@ -55,9 +55,9 @@ The monitoring system achieves **Grade A (Production Ready)** status through com
 #### Main CI Pipeline (`.github/workflows/ci.yml`)
 
 **Platforms Tested**:
-- **Linux**: Ubuntu 22.04+ (GCC 13+, Clang 17+)
-- **macOS**: macOS 12+ (Apple Clang 14+)
-- **Windows**: Windows Server 2022 (MSVC 2022, MSYS2)
+- **Linux**: Ubuntu 24.04 (GCC 13+, Clang 17+)
+- **macOS**: macOS 15 (Apple Clang 15+)
+- **Windows**: Windows Server 2022 (MSVC 2022)
 
 **Build Configurations**:
 - **Debug**: Full debugging symbols, sanitizers enabled
@@ -86,10 +86,15 @@ The monitoring system achieves **Grade A (Production Ready)** status through com
 | **UndefinedBehaviorSanitizer (UBSan)** | Undefined behavior | ✅ Clean | 0 issues |
 | **LeakSanitizer (LSan)** | Memory leaks | ✅ Clean | 0 leaks |
 
-**Sanitizer Configuration**:
-```cmake
-# CMake sanitizer configuration
--DCMAKE_CXX_FLAGS="-fsanitize=address,thread,undefined -fno-omit-frame-pointer"
+**Sanitizer Configuration** (ASan and TSan are mutually exclusive and MUST be configured in separate builds):
+```bash
+# AddressSanitizer + UndefinedBehaviorSanitizer
+cmake -B build-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DMONITORING_ENABLE_ASAN=ON -DMONITORING_ENABLE_UBSAN=ON
+
+# ThreadSanitizer (separate build — cannot be combined with ASan)
+cmake -B build-tsan -DCMAKE_BUILD_TYPE=Debug \
+  -DMONITORING_ENABLE_TSAN=ON
 ```
 
 **Continuous Validation**: Every commit and pull request

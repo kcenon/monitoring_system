@@ -31,8 +31,8 @@ We welcome contributions to the Monitoring System! This document provides guidel
 
 ### Prerequisites
 
-- C++20 capable compiler (GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 14+)
-- CMake 3.16 or later
+- C++20 capable compiler (GCC 13+, Clang 17+, MSVC 2022+, Apple Clang 15+)
+- CMake 3.20 or later
 - Git
 - Basic understanding of monitoring systems and observability
 

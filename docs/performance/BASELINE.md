@@ -280,7 +280,7 @@ Notes:
 
 ```bash
 # Build
-cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DMONITORING_BUILD_BENCHMARKS=ON
 cmake --build build --target monitoring_benchmarks
 
 # Run (console output)

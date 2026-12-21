@@ -3,10 +3,12 @@ doc_id: "MON-MIGR-003"
 doc_title: "Migration Guide: Interface-Based Architecture"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "monitoring_system"
 category: "MIGR"
 ---
+
+> **Deprecated / Archived** (2026-12-20): Historical v2 migration notes; see [`docs/API_REFERENCE.md`](../../API_REFERENCE.md) and [`docs/guides/NAMESPACE_MIGRATION.md`](../../guides/NAMESPACE_MIGRATION.md).
 
 # Migration Guide: Interface-Based Architecture
 

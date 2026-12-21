@@ -14,19 +14,32 @@ category: "API"
 
 > **Language:** [English](API_REFERENCE.md) | **한국어**
 
-**Phase 4 - 현재 구현 상태**
+**버전**: 1.0.0
+**최종 업데이트**: 2026-12-20
 
-이 문서는 monitoring system Phase 4에서 **실제로 구현된** API와 인터페이스를 설명합니다. *(Stub Implementation)*으로 표시된 항목은 기능적 인터페이스를 제공하지만 향후 개발을 위한 기반으로 단순화된 구현을 가지고 있습니다.
+이 문서는 `monitoring_system` v1.0.0의 핵심 API와 인터페이스를 설명합니다. 전체 영문 레퍼런스는 [API_REFERENCE.md](API_REFERENCE.md), [API_REFERENCE_CORE.md](API_REFERENCE_CORE.md), [API_REFERENCE_COLLECTORS.md](API_REFERENCE_COLLECTORS.md), [API_REFERENCE_ALERTS_EXPORT.md](API_REFERENCE_ALERTS_EXPORT.md)를 참조하세요.
+
+## v1.0.0 팩토리 및 Result API 요약
+
+- **컬렉터 팩토리 (`include/kcenon/monitoring/factory/metric_factory.h`)**:
+  - `metric_factory::instance().create(name, config)`는 `create_result`(`collector`, `success`, `error_message`, `operator bool()`)를 반환합니다.
+  - `metric_factory::instance().create_or_null(name, config)`는 `std::unique_ptr<collector_interface>`(실패 시 `nullptr`)를 반환합니다.
+- **정적 `::create()` 팩토리 (`common::Result` 반환)**:
+  - `ring_buffer::create(config)` (`include/kcenon/monitoring/utils/ring_buffer.h`)
+  - `metric_storage::create(config)` (`include/kcenon/monitoring/utils/metric_storage.h`)
+  - `time_series_buffer<T>::create(config)` (`include/kcenon/monitoring/utils/time_series_buffer.h`)
+  - `performance_monitor_adapter::create(monitor)` (`include/kcenon/monitoring/adapters/performance_monitor_adapter.h`)
+- **어댑터 헬퍼**: `make_monitor_adapter(monitor)`는 `common::Result<std::shared_ptr<common::interfaces::IMonitor>>`를 반환합니다.
 
 ## 목차
 
-1. [핵심 컴포넌트](#핵심-컴포넌트) ✅ **구현 완료**
-2. [모니터링 인터페이스](#모니터링-인터페이스) ✅ **구현 완료**
-3. [성능 모니터링](#성능-모니터링) ✅ **구현 완료**
-4. [분산 추적](#분산-추적) ⚠️ **Stub 구현**
-5. 스토리지 백엔드 ⚠️ **Stub 구현**
-6. 안정성 기능 ⚠️ **Stub 구현**
-7. 테스트 커버리지 ✅ **37개 테스트 통과**
+1. [핵심 컴포넌트](#핵심-컴포넌트)
+2. [모니터링 인터페이스](#모니터링-인터페이스)
+3. [성능 모니터링](#성능-모니터링)
+4. [분산 추적](#분산-추적)
+5. [사용 예제](#사용-예제)
+6. [현재 구현 상태](#현재-구현-상태)
+7. [추가 자료](#추가-자료)
 
 ---
 
@@ -161,8 +174,8 @@ struct context_metadata {
 };
 ```
 
-### 의존성 주입 컨테이너 ✅ **완전 구현**
-**헤더:** `include/kcenon/monitoring/di/di_container.h`
+### 의존성 주입 등록
+**헤더:** `include/kcenon/monitoring/di/service_registration.h`
 
 #### `di_container`
 서비스 인스턴스 관리를 위한 경량 의존성 주입 컨테이너. **9개의 통과 테스트로 완전히 테스트됨.**
@@ -261,7 +274,7 @@ public:
 ## 성능 모니터링
 
 ### Performance Monitor
-**헤더:** `sources/monitoring/performance/performance_monitor.h`
+**헤더:** `include/kcenon/monitoring/core/performance_monitor.h`
 
 #### `performance_monitor`
 시스템 및 애플리케이션 성능 메트릭을 모니터링합니다.
@@ -302,8 +315,8 @@ public:
 };
 ```
 
-### Adaptive Optimizer
-**헤더:** `sources/monitoring/performance/adaptive_optimizer.h`
+### Adaptive Monitor
+**헤더:** `include/kcenon/monitoring/adaptive/adaptive_monitor.h`
 
 #### `adaptive_optimizer`
 시스템 부하에 따라 모니터링 매개변수를 동적으로 최적화합니다.
@@ -332,7 +345,7 @@ public:
 ## 분산 추적
 
 ### Distributed Tracer
-**헤더:** `sources/monitoring/tracing/distributed_tracer.h`
+**헤더:** `include/kcenon/monitoring/tracing/distributed_tracer.h`
 
 #### `distributed_tracer`
 서비스 간 분산 추적을 관리합니다.
@@ -452,39 +465,20 @@ tracer.finish_span(span.value());
 
 ## 현재 구현 상태
 
-### ✅ 완전히 구현 및 테스트됨
-- **Result 타입**: 완전한 오류 처리 프레임워크
-- **DI 컨테이너**: 완전한 의존성 주입 기능
-- **스레드 컨텍스트**: 스레드 안전 컨텍스트 관리
-- **핵심 인터페이스**: 기본 모니터링 추상화
+컴포넌트별 코드 검증 지원 수준(`production`, `experimental`)은 [SUPPORT_STATUS.md](SUPPORT_STATUS.md)를 참조하세요.
 
-### ⚠️ Stub 구현 (향후 개발을 위한 기반)
-- **성능 모니터링**: 인터페이스 완료, 기본 구현
-- **분산 추적**: 인터페이스 완료, stub 기능
-- **스토리지 백엔드**: 인터페이스 완료, 파일 스토리지 stub
-- **헬스 모니터링**: 인터페이스 완료, 기본 헬스 체크
-- **Circuit Breaker**: 인터페이스 완료, 기본 상태 관리
-
----
-
-## Phase 4 마이그레이션 노트
-
-Phase 4는 기능 완전성보다는 **핵심 기반 안정성**에 초점을 맞춥니다. 이 접근 방식은 다음을 제공합니다:
-
-1. **견고한 기반**: 모든 핵심 타입과 패턴이 완전히 구현되고 테스트됨
-2. **확장 가능한 아키텍처**: Stub 구현은 향후 확장을 위한 명확한 인터페이스 제공
-3. **고품질 코어**: 오류 처리, DI 및 컨텍스트 관리가 고품질
-4. **점진적 개발**: 기존 코드를 손상시키지 않고 기능을 점진적으로 추가 가능
-
----
+- **코어 파이프라인 및 팩토리**: `performance_monitor`, `central_collector`, `thread_local_buffer`, `event_bus`, `metric_factory`, `::create()` 정적 팩토리 완전 구현.
+- **컬렉터 및 플러그인**: `include/kcenon/monitoring/collectors/` 16개 헤더(15개 컬렉터 + `collector_base.h`), 하드웨어/컨테이너 플러그인 구현.
+- **분산 추적 및 와이어 인코더**: `distributed_tracer`, W3C `trace_context`, `exporters/internal/{protobuf_wire,jaeger_proto,zipkin_proto}.h` 제로 의존성 와이어 직렬화 지원.
+- **어댑터**: `thread_to_monitoring_adapter`, `logger_to_monitoring_adapter`, `common_system_monitor_adapter`, `performance_monitor_adapter`, `make_monitor_adapter()` 지원.
 
 ## 추가 자료
 
-- [Phase 4 문서](advanced/ARCHITECTURE_GUIDE.md) - Phase 4 구현 상태 및 아키텍처 결정
-- [아키텍처 가이드](advanced/ARCHITECTURE_GUIDE.md) - 시스템 설계 및 패턴
+- [아키텍처 가이드](ARCHITECTURE.kr.md) - 시스템 설계 및 패턴
+- [지원 현황](SUPPORT_STATUS.md) - 컴포넌트 지원 수준 매트릭스
 - [예제](../examples/) - 작동하는 코드 예제
-- [변경 로그](CHANGELOG.md) - 버전 기록 및 변경 사항
+- [변경 로그](../CHANGELOG.md) - 버전 기록 및 변경 사항
 
 ---
 
-*Last Updated: 2025-10-20*
+*Last Updated: 2026-12-20*

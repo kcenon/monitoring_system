@@ -16,12 +16,12 @@ category: "ADR"
 |-------|-------|
 | Status | Accepted |
 | Date | 2025-03-15 |
+| Updated | 2026-12-20 (v1.0.0) |
 | Decision Makers | kcenon ecosystem maintainers |
 
 ## Context
 
-monitoring_system provides 16+ metric collectors (system resources, process metrics,
-network I/O, GPU, battery, etc.) plus a plugin architecture for custom collectors.
+monitoring_system provides 16 collector headers (15 collectors plus `collector_base.h`) under `include/kcenon/monitoring/collectors/` plus a plugin architecture for custom collectors.
 Each collector has different platform availability, dependencies, and configuration.
 
 The system needs to:
@@ -41,22 +41,30 @@ The system needs to:
 REGISTER_COLLECTOR(system_resource_collector)
 
 // Creation (at runtime)
-auto collector = metric_factory::instance()
+auto res = metric_factory::instance()
     .create("system_resource_collector", config);
+if (res) {
+    auto& collector = res.collector;
+}
+
+// Nullable convenience overload
+auto collector = metric_factory::instance()
+    .create_or_null("system_resource_collector", config);
 ```
 
 Design:
-1. **`metric_factory`** — Thread-safe singleton holding a registry of
-   `string -> factory_function` mappings.
+1. **`metric_factory`** (`include/kcenon/monitoring/factory/metric_factory.h`) — Thread-safe singleton holding a registry of
+   `string -> collector_factory_fn` mappings.
 2. **`REGISTER_COLLECTOR(Type)`** — Macro that registers a collector at static
    initialization time (before `main()`).
-3. **`collector_plugin`** — Plugin interface for external collectors loaded via
+3. **`metric_collector_plugin` / `collector_plugin`** — Plugin interfaces for built-in and external collectors loaded via
    `plugin_loader` from shared libraries.
 4. **`builtin_collectors`** — Convenience class that registers all built-in
    collectors and provides platform-aware defaults.
 
-The factory returns `unique_ptr<collector_interface>`, ensuring the caller owns
-the created collector with no shared state.
+`create()` returns `create_result` (`std::unique_ptr<collector_interface> collector`, `bool success`, `std::string error_message`, `explicit operator bool()`), and `create_or_null()` returns `std::unique_ptr<collector_interface>`, ensuring the caller owns the created collector with explicit error propagation and no shared state.
+
+In v1.0.0, core storage and adapter types also follow this non-throwing factory convention via static `::create()` methods (`ring_buffer::create()`, `metric_storage::create()`, `time_series_buffer::create()`, and `performance_monitor_adapter::create()`) as well as `make_monitor_adapter()` returning `common::Result<std::shared_ptr<common::interfaces::IMonitor>>`.
 
 ## Alternatives Considered
 
