@@ -71,13 +71,22 @@ private:
  * @brief Wrapper for event handlers with metadata
  */
 struct event_handler_wrapper {
+    struct execution_state {
+        std::mutex mutex;
+        std::condition_variable cv;
+        size_t active_calls{0};
+        bool unsubscribed{false};
+    };
+
     std::function<void(const std::any&)> handler;
     event_priority priority;
     uint64_t id;
+    std::shared_ptr<execution_state> state;
 
     event_handler_wrapper(std::function<void(const std::any&)> h,
                          event_priority p, uint64_t i)
-        : handler(std::move(h)), priority(p), id(i) {}
+        : handler(std::move(h)), priority(p), id(i),
+          state(std::make_shared<execution_state>()) {}
 };
 
 /**
@@ -241,24 +250,33 @@ public:
 
     // Unsubscribe from events
     common::VoidResult unsubscribe_event(const subscription_token& token) override {
-        std::lock_guard<std::mutex> lock(handlers_mutex_);
+        std::shared_ptr<event_handler_wrapper::execution_state> removed_state;
+        {
+            std::lock_guard<std::mutex> lock(handlers_mutex_);
 
-        auto it = handlers_.find(token.get_event_type());
-        if (it != handlers_.end() && it->second) {
-            auto updated = std::make_shared<std::vector<event_handler_wrapper>>();
-            updated->reserve(it->second->size());
-            for (const auto& wrapper : *it->second) {
-                if (wrapper.id != token.get_handler_id()) {
-                    updated->push_back(wrapper);
+            auto it = handlers_.find(token.get_event_type());
+            if (it != handlers_.end() && it->second) {
+                auto updated = std::make_shared<std::vector<event_handler_wrapper>>();
+                updated->reserve(it->second->size());
+                for (const auto& wrapper : *it->second) {
+                    if (wrapper.id != token.get_handler_id()) {
+                        updated->push_back(wrapper);
+                    } else {
+                        removed_state = wrapper.state;
+                    }
+                }
+
+                if (updated->empty()) {
+                    handlers_.erase(it);
+                } else {
+                    it->second = std::move(updated);
                 }
             }
-
-            if (updated->empty()) {
-                handlers_.erase(it);
-            } else {
-                it->second = std::move(updated);
-            }
         }
+
+        // Wait outside handlers_mutex_ for any in-flight invocations to finish
+        // so callers can safely destroy resources captured by callbacks.
+        drain_handler_state(removed_state);
 
         return common::ok();
     }
@@ -359,8 +377,21 @@ protected:
 
     // Clear subscriptions implementation
     common::VoidResult clear_subscriptions_impl(std::type_index event_type) override {
-        std::lock_guard<std::mutex> lock(handlers_mutex_);
-        handlers_.erase(event_type);
+        std::shared_ptr<const std::vector<event_handler_wrapper>> removed;
+        {
+            std::lock_guard<std::mutex> lock(handlers_mutex_);
+            auto it = handlers_.find(event_type);
+            if (it != handlers_.end()) {
+                removed = std::move(it->second);
+                handlers_.erase(it);
+            }
+        }
+
+        if (removed) {
+            for (const auto& wrapper : *removed) {
+                drain_handler_state(wrapper.state);
+            }
+        }
         return common::ok();
     }
 
@@ -424,6 +455,61 @@ private:
         }
     }
 
+    static std::vector<const event_handler_wrapper::execution_state*>& active_thread_handlers() {
+        thread_local std::vector<const event_handler_wrapper::execution_state*> stack;
+        return stack;
+    }
+
+    static void drain_handler_state(
+        const std::shared_ptr<event_handler_wrapper::execution_state>& state) {
+        if (!state) {
+            return;
+        }
+        const auto& stack = active_thread_handlers();
+        const bool is_reentrant =
+            std::find(stack.begin(), stack.end(), state.get()) != stack.end();
+
+        std::unique_lock<std::mutex> state_lock(state->mutex);
+        state->unsubscribed = true;
+        if (!is_reentrant) {
+            state->cv.wait(state_lock, [&state] { return state->active_calls == 0; });
+        }
+    }
+
+    struct active_call_guard {
+        std::shared_ptr<event_handler_wrapper::execution_state> state;
+
+        explicit active_call_guard(
+            std::shared_ptr<event_handler_wrapper::execution_state> st)
+            : state(std::move(st)) {
+            if (state) {
+                active_thread_handlers().push_back(state.get());
+            }
+        }
+
+        ~active_call_guard() {
+            if (!state) {
+                return;
+            }
+            auto& stack = active_thread_handlers();
+            if (!stack.empty() && stack.back() == state.get()) {
+                stack.pop_back();
+            } else {
+                auto pos = std::find(stack.begin(), stack.end(), state.get());
+                if (pos != stack.end()) {
+                    stack.erase(pos);
+                }
+            }
+            std::lock_guard<std::mutex> state_lock(state->mutex);
+            if (state->active_calls > 0) {
+                --state->active_calls;
+            }
+            if (state->active_calls == 0) {
+                state->cv.notify_all();
+            }
+        }
+    };
+
     // Dispatch event to handlers
     void dispatch_event(const event_envelope& envelope) {
         std::shared_ptr<const std::vector<event_handler_wrapper>> handlers_snapshot;
@@ -439,6 +525,14 @@ private:
         // and safe reentrant subscribe/unsubscribe from callbacks
         if (handlers_snapshot) {
             for (const auto& wrapper : *handlers_snapshot) {
+                if (wrapper.state) {
+                    std::lock_guard<std::mutex> state_lock(wrapper.state->mutex);
+                    if (wrapper.state->unsubscribed) {
+                        continue;
+                    }
+                    ++wrapper.state->active_calls;
+                }
+                active_call_guard call_guard(wrapper.state);
                 try {
                     wrapper.handler(envelope.payload);
                 } catch (const std::exception& e) {
