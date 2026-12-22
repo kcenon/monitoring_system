@@ -74,10 +74,10 @@ This guide covers the Continuous Integration and Continuous Deployment (CI/CD) p
               │  Merge to main   │
               └────────┬──────────┘
                        │
-              ┌────────▼──────────┐
-              │  benchmarks.yml   │
-              │  Performance Test │
-              └────────┬───────────┘
+              ┌────────▼──────────────────┐
+              │ performance-regression.yml│
+              │  Performance Test         │
+              └────────┬──────────────────┘
                        │
               ┌────────▼──────────┐
               │ build-Doxygen.yaml│
@@ -94,7 +94,7 @@ This guide covers the Continuous Integration and Continuous Deployment (CI/CD) p
 | sanitizers.yml | PR, push to main | Ubuntu | ~15 min |
 | static-analysis.yml | PR | Ubuntu | ~12 min |
 | integration-tests.yml | PR, push to main | Ubuntu | ~20 min |
-| benchmarks.yml | Push to main | Ubuntu | ~25 min |
+| performance-regression.yml | PR, push to main/develop | Ubuntu | ~25 min |
 | build-Doxygen.yaml | Push to main | Ubuntu | ~5 min |
 
 ---
@@ -387,7 +387,7 @@ export MONITORING_LOG_LEVEL=DEBUG
 
 ---
 
-### 6. Benchmarks Workflow (`benchmarks.yml`)
+### 6. Performance Regression Workflow (`performance-regression.yml`)
 
 **Purpose:** Measure and track performance over time
 
@@ -419,10 +419,10 @@ cmake --build build
   --benchmark_out=results.json \
   --benchmark_out_format=json
 
-# Compare with baseline
-./scripts/compare_benchmarks.py \
-  --baseline=baseline.json \
-  --current=results.json
+# Compare with baseline via common_system comparator
+python3 ../common_system/ci/perf/compare_benchmarks.py \
+  --base=baseline.json \
+  --head=results.json
 ```
 
 **Benchmark Options:**
