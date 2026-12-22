@@ -24,7 +24,7 @@ category: "PERF"
 
 ## 개요
 
-이 문서는 `monitoring_system`의 벤치마크 스위트와 성능 목표를 정의합니다. 실제 측정값은 CI 워크플로우(`benchmarks.yml`) 실행 시 기록되며, 결과는 `benchmark_results.json`에 저장됩니다.
+이 문서는 `monitoring_system`의 벤치마크 스위트와 성능 목표를 정의합니다. 실제 측정값은 CI 워크플로우(`performance-regression.yml`) 실행 시 기록되며, 결과는 `benchmark_results.json`에 저장됩니다.
 
 **회귀 임계값**: 기준선 대비 >5% 성능 저하 시 원인 조사를 수행합니다.
 **핵심 요구사항**: 모니터링 오버헤드는 측정 대상 연산 시간의 <1%를 유지해야 합니다.
@@ -312,7 +312,7 @@ cmake --build build --target monitoring_benchmarks
 
 ### CI 워크플로우
 
-`benchmarks.yml` 워크플로우는 다음을 수행합니다:
+`performance-regression.yml` 워크플로우는 다음을 수행합니다:
 1. Release 모드로 벤치마크 빌드
 2. JSON 출력으로 전체 스위트 실행
 3. 이전 기준선과 비교
