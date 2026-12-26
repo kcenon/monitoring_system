@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-project(monitoring_system VERSION 1.0.0 LANGUAGES CXX)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" PROJECT_VERSION_RAW)
+string(STRIP "${PROJECT_VERSION_RAW}" PROJECT_VERSION_FULL)
+string(REGEX REPLACE "[-+].*$" "" PROJECT_VERSION "${PROJECT_VERSION_FULL}")
+project(monitoring_system VERSION ${PROJECT_VERSION} LANGUAGES CXX)
 
 # C++ standard requirements
 set(CMAKE_CXX_STANDARD 20)
