@@ -5,7 +5,7 @@
 
 # Monitoring System
 
-**Status: active** | **Latest published release:** [v0.1.0](https://github.com/kcenon/monitoring_system/releases/tag/v0.1.0) (version `1.0.0` staged, untagged)
+**Status: active** | **Latest published release:** [v0.1.0](https://github.com/kcenon/monitoring_system/releases/tag/v0.1.0) (version `2.0.0` staged, untagged)
 
 > **Language:** [English](README.md) | **한국어**
 
@@ -135,7 +135,7 @@ int main() {
 
 ## API 안정성
 
-버전 `1.0.0`은 `main`에 스테이징되어 있습니다(미태그 상태이며 최신 공개 릴리스는 `v0.1.0`). 공개 팩토리 생성자는 `kcenon::common::Result<T>`를 반환하는 `create()`를 사용하며, 정규 CMake 타깃은 `monitoring_system::monitoring_system`입니다.
+버전 `2.0.0`은 `main`에 스테이징되어 있습니다(미태그 상태이며 최신 공개 릴리스는 `v0.1.0`). 공개 팩토리 생성자는 `kcenon::common::Result<T>`를 반환하는 `create()`를 사용하며, 정규 CMake 타깃은 `monitoring_system::monitoring_system`입니다.
 
 ## 문서
 
@@ -150,7 +150,7 @@ int main() {
 | [기준 성능 메트릭](docs/performance/BASELINE.kr.md) | 검증된 로컬 Release/ASan/TSan 성능 기준선 |
 | [알려진 이슈](docs/KNOWN_ISSUES.md) | 현재 제약 사항 및 새니타이저 참고 사항 |
 | [SOUP 준수](docs/SOUP.md) | IEC 62304 서드파티 소프트웨어 출처 |
-| [변경 이력](CHANGELOG.md) | 릴리스 이력 및 스테이징된 `1.0.0` 변경 사항 |
+| [변경 이력](CHANGELOG.md) | 릴리스 이력 및 스테이징된 `2.0.0` 변경 사항 |
 | [문서 색인](docs/README.kr.md) | 전체 문서 레지스트리 |
 
 ## 기여 및 라이선스
