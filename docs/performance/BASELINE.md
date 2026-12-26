@@ -22,7 +22,7 @@ category: "PERF"
 
 ## Overview
 
-This document defines the benchmark suite and performance targets for the monitoring_system. Actual measurement values are populated by the CI workflow (`benchmarks.yml`) on each benchmark run. Results are stored in `benchmark_results.json`.
+This document defines the benchmark suite and performance targets for the monitoring_system. Actual measurement values are populated by the CI workflow (`performance-regression.yml`) on each benchmark run. Results are stored in `benchmark_results.json`.
 
 **Regression Threshold**: Any degradation >5% from baseline triggers investigation.
 **Critical Requirement**: Monitoring overhead must remain <1% of monitored operation time.
@@ -310,7 +310,7 @@ cmake --build build --target monitoring_benchmarks
 
 ### CI Workflow
 
-The `benchmarks.yml` workflow:
+The `performance-regression.yml` workflow:
 1. Builds benchmarks in Release mode
 2. Runs the full suite with JSON output
 3. Compares against the previous baseline

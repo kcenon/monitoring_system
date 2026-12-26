@@ -242,7 +242,7 @@ compare.py baseline.json after.json
 
 Benchmarks are run in CI on every PR to detect performance regressions.
 
-See `.github/workflows/benchmarks.yml` for configuration.
+See `.github/workflows/performance-regression.yml` for configuration.
 
 ### Committed-baseline regression gate
 
@@ -251,17 +251,16 @@ deterministic regression gate against a **version-controlled** baseline:
 
 - **Baselines:** `benchmarks/baselines/<runner>.json` (Google Benchmark JSON),
   e.g. `benchmarks/baselines/ubuntu-24.04.json`.
-- **Comparator:** `benchmarks/scripts/compare_benchmarks.py`.
-- **Default policy:** metric `cpu_time`, regression threshold `10%`.
+- **Comparator:** `common_system/ci/perf/compare_benchmarks.py` (central A/B comparator).
+- **Default policy:** `real_time` median regression threshold `10%`, deterministic counters `2%`.
 
 Run it locally:
 
 ```bash
-python3 benchmarks/scripts/compare_benchmarks.py \
-  --baseline benchmarks/baselines/ubuntu-24.04.json \
-  --current  build/benchmarks/benchmark_results.json \
-  --metric   cpu_time \
-  --threshold 0.10
+python3 ../common_system/ci/perf/compare_benchmarks.py \
+  --base   benchmarks/baselines/ubuntu-24.04.json \
+  --head   build/benchmarks/benchmark_results.json \
+  --threshold-pct 10
 ```
 
 Exit codes: `0` = no regression, `1` = regression detected, `2` = usage/IO

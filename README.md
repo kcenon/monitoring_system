@@ -5,7 +5,7 @@
 
 # Monitoring System
 
-**Status: active** | **Latest published release:** [v0.1.0](https://github.com/kcenon/monitoring_system/releases/tag/v0.1.0) (version `1.0.0` staged, untagged)
+**Status: active** | **Latest published release:** [v0.1.0](https://github.com/kcenon/monitoring_system/releases/tag/v0.1.0) (version `2.0.0` staged, untagged)
 
 > **Language:** **English** | [한국어](README.kr.md)
 
@@ -135,7 +135,7 @@ See [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md) for the dependency matrix and [kcenon
 
 ## API Stability
 
-Version `1.0.0` is staged on `main` (untagged; latest published release is `v0.1.0`). Public factory constructors use `create()` returning `kcenon::common::Result<T>`, and `monitoring_system::monitoring_system` is the canonical CMake target.
+Version `2.0.0` is staged on `main` (untagged; latest published release is `v0.1.0`). Public factory constructors use `create()` returning `kcenon::common::Result<T>`, and `monitoring_system::monitoring_system` is the canonical CMake target.
 
 ## Documentation
 
@@ -150,7 +150,7 @@ Version `1.0.0` is staged on `main` (untagged; latest published release is `v0.1
 | [Baseline Metrics](docs/performance/BASELINE.md) | Verified local Release/ASan/TSan performance baselines |
 | [Known Issues](docs/KNOWN_ISSUES.md) | Current limitations and sanitizer notes |
 | [SOUP Compliance](docs/SOUP.md) | IEC 62304 third-party software provenance |
-| [Changelog](CHANGELOG.md) | Release history and staged `1.0.0` changes |
+| [Changelog](CHANGELOG.md) | Release history and staged `2.0.0` changes |
 | [Documentation Index](docs/README.md) | Full documentation registry |
 
 ## Contributing & License
