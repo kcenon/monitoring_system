@@ -38,33 +38,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            build_type: Debug
-            install_deps: |
-              # Add Kitware APT repository for latest CMake
-              sudo apt-get update
-              sudo apt-get install -y ca-certificates gpg wget
-              test -f /usr/share/doc/kitware-archive-keyring/copyright || wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
-              echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ noble main' | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null
-              sudo apt-get update
-              sudo apt-get install -y cmake ninja-build lcov
-              cmake --version
-          - os: ubuntu-latest
-            build_type: Release
-            install_deps: |
-              # Add Kitware APT repository for latest CMake
-              sudo apt-get update
-              sudo apt-get install -y ca-certificates gpg wget
-              test -f /usr/share/doc/kitware-archive-keyring/copyright || wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
-              echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ noble main' | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null
-              sudo apt-get update
-              sudo apt-get install -y cmake ninja-build lcov
-              cmake --version
+        os: ${{ fromJSON(((github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-15"]') || '["ubuntu-latest"]') }}
+        build_type: [Debug, Release]
+        exclude:
           - os: macos-15
-            build_type: Release
-            install_deps: |
-              brew install ninja
+            build_type: Debug
 
     steps:
       - name: Checkout code
@@ -94,8 +72,21 @@ jobs:
           path: logger_system
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install dependencies
-        run: ${{ matrix.install_deps }}
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # Add Kitware APT repository for latest CMake
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates gpg wget
+          test -f /usr/share/doc/kitware-archive-keyring/copyright || wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ noble main' | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build lcov
+          cmake --version
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
 
       - name: Install Google Test
         run: |
