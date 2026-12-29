@@ -337,7 +337,9 @@ inline std::vector<std::uint8_t> left_pad(const std::vector<std::uint8_t>& in,
                                           std::size_t width) {
     if (in.size() >= width) return in;
     std::vector<std::uint8_t> out(width, 0);
-    std::memcpy(out.data() + (width - in.size()), in.data(), in.size());
+    if (!in.empty()) {
+        std::memcpy(out.data() + (width - in.size()), in.data(), in.size());
+    }
     return out;
 }
 

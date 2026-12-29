@@ -250,34 +250,13 @@ jobs:
     - name: Run tests (Unix)
       if: runner.os != 'Windows'
       run: |
-        cd build
-        if [ -f "bin/thread_base_unit" ]; then
-          echo "Running unit tests (vcpkg build successful)..."
-          find bin -name "*_unit" -executable | while read test; do
-            echo "Running $test..."
-            ./$test || echo "Test $test failed but continuing..."
-          done
-        else
-          echo "Build completed with system libraries (fallback)"
-        fi
+        ctest --test-dir build --output-on-failure --no-tests=error --timeout 300
 
     - name: Run tests (Windows)
-      if: runner.os == 'Windows' && steps.build_vcpkg_windows.outcome == 'success'
+      if: runner.os == 'Windows'
       shell: pwsh
       run: |
-        cd build
-        echo "Running unit tests (vcpkg build successful)..."
-        if (Test-Path "bin\$env:BUILD_TYPE") {
-          Get-ChildItem -Path bin\$env:BUILD_TYPE -Filter "*_unit.exe" -Recurse | ForEach-Object {
-            echo "Running $($_.FullName)..."
-            & $_.FullName
-            if ($LASTEXITCODE -ne 0) {
-              echo "Test $($_.Name) failed but continuing..."
-            }
-          }
-        } else {
-          echo "Test directory bin\$env:BUILD_TYPE not found, skipping tests..."
-        }
+        ctest --test-dir build -C $env:BUILD_TYPE --output-on-failure --no-tests=error --timeout 300
 
     - name: Upload test results
       if: always()
@@ -304,7 +283,7 @@ jobs:
             env: "ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1"
           - name: UndefinedBehaviorSanitizer
             flags: "-fsanitize=undefined -fno-omit-frame-pointer -g -O1"
-            env: "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0"
+            env: "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1"
 
     steps:
     - name: Checkout code
@@ -376,12 +355,8 @@ jobs:
 
     - name: Run tests with ${{ matrix.sanitizer.name }}
       run: |
-        cd build
         export ${{ matrix.sanitizer.env }}
-        find bin -name "*_unit" -executable 2>/dev/null | while read test; do
-          echo "Running $test with ${{ matrix.sanitizer.name }}..."
-          ./$test
-        done
+        ctest --test-dir build --output-on-failure --no-tests=error --timeout 300
 
     - name: Upload sanitizer logs
       if: always()
