@@ -414,6 +414,26 @@ TEST(ProtobufWireTest, HexBytesRoundTrip) {
     for (std::size_t i = 0; i < 8; ++i) EXPECT_EQ(padded[8 + i], bytes[i]);
 }
 
+TEST(ProtobufWireTest, LeftPadEmptyAndBoundaryInputs) {
+    using namespace kcenon::monitoring::protobuf_wire;
+
+    // Empty input must not pass nullptr to std::memcpy under UBSan
+    const std::vector<std::uint8_t> empty;
+    EXPECT_EQ(left_pad(empty, 16), std::vector<std::uint8_t>(16, 0));
+    EXPECT_EQ(left_pad(empty, 8), std::vector<std::uint8_t>(8, 0));
+    EXPECT_TRUE(left_pad(empty, 0).empty());
+
+    // Invalid hex produces empty bytes, which left_pad zero-fills safely
+    EXPECT_EQ(left_pad(hex_to_bytes("not-hex"), 16),
+              std::vector<std::uint8_t>(16, 0));
+
+    // Inputs at or above target width are returned unchanged
+    const std::vector<std::uint8_t> exact{0x01, 0x02};
+    EXPECT_EQ(left_pad(exact, 2), exact);
+    const std::vector<std::uint8_t> wider{0x01, 0x02, 0x03};
+    EXPECT_EQ(left_pad(wider, 2), wider);
+}
+
 TEST_F(TraceExportersTest, JaegerSpanProtobufRoundTrip) {
     trace_export_config config;
     config.endpoint = "http://jaeger:14268";

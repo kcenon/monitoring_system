@@ -7,11 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-26
+
 ### Changed
-- Unify ecosystem baseline version to `2.0.0` across `VERSION`, `CMakeLists.txt`, `vcpkg.json`, and `Doxyfile`, reset `port-version` to `0`, and add release workflow.
-- Modernize active documentation to v1.0.0 SSOT (`metric_factory`, `::create()` factories, `make_monitor_adapter()`, 16 collector headers, zero-dependency protobuf wire encoders, mutually exclusive ASan/TSan sanitizer flags, and Apple Clang 15+ requirement).
-- Resolve Git merge conflict markers in `docs/performance/BASELINE.kr.md`, sync `BASELINE.kr.md` and `BENCHMARKS.{md,kr.md}` with the 2026-12-20 baselines, and fix Doxygen `INPUT` / `INCLUDE_PATH` / `EXCLUDE` configuration.
-- Migrate Mermaid and key ASCII architecture/state/pipeline diagrams to light/dark declarative SVG pairs in `docs/assets/diagrams/`, update `scripts/readme_lint.py` for local diagram SVGs, archive superseded documentation under `docs/archive/`, and synchronize `docs/README.md`.
+
+- Unify ecosystem baseline version to `2.0.0` across `VERSION`, `CMakeLists.txt`, `vcpkg.json`, and `Doxyfile`, reset `port-version` to `0`, and add release workflow ([#768](https://github.com/kcenon/monitoring_system/pull/768)).
+- Relicense `monitoring_system` to `Apache-2.0 WITH LLVM-exception` ([#740](https://github.com/kcenon/monitoring_system/pull/740)).
+- Modernize active documentation to v1.0.0 SSOT (`metric_factory`, `::create()` factories, `make_monitor_adapter()`, 16 collector headers, zero-dependency protobuf wire encoders, mutually exclusive ASan/TSan sanitizer flags, and Apple Clang 15+ requirement), resolve merge conflict markers in `docs/performance/BASELINE.kr.md`, and sync benchmarks and Doxygen configuration.
+- Migrate Mermaid and key ASCII architecture/state/pipeline diagrams to light/dark declarative SVG pairs in `docs/assets/diagrams/`, update `scripts/readme_lint.py` for local diagram SVGs, archive superseded documentation under `docs/archive/`, and synchronize `docs/README.md` ([#755](https://github.com/kcenon/monitoring_system/pull/755)).
+- Enforce `UBSAN_OPTIONS=halt_on_error=1` in sanitizer CI and replace legacy `bin/*_unit` binary discovery in `ci.yml` with `ctest` execution (Refs [#698](https://github.com/kcenon/monitoring_system/issues/698)).
+- Run macOS PR verification in isolated local runners (`local-macos.yml`, [#773](https://github.com/kcenon/monitoring_system/pull/773)) and align performance regression CI with Phase 1 standard ([#766](https://github.com/kcenon/monitoring_system/pull/766)).
+
+### Fixed
+
+- Guard `std::memcpy` in `protobuf_wire::left_pad` with `!in.empty()` to eliminate UBSan null-pointer diagnostics when padding empty byte vectors (Refs [#698](https://github.com/kcenon/monitoring_system/issues/698)).
+- Drain in-flight callbacks before `event_bus::unsubscribe` returns ([#761](https://github.com/kcenon/monitoring_system/pull/761)) and optimize monitoring hot paths while resolving concurrency races ([#749](https://github.com/kcenon/monitoring_system/pull/749)).
 
 ## [1.0.0] - 2026-12-15
 
@@ -73,5 +83,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - vcpkg manifest with optional features (grpc, logging)
 - Cross-platform support (Linux, macOS, Windows)
 
-[Unreleased]: https://github.com/kcenon/monitoring_system/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/kcenon/monitoring_system/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/kcenon/monitoring_system/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/kcenon/monitoring_system/compare/v0.1.0...v1.0.0
