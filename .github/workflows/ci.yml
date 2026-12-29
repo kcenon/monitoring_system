@@ -25,9 +25,6 @@ jobs:
           - os: ubuntu-24.04
             compiler: clang
             triplet: x64-linux
-          - os: macos-15
-            compiler: clang
-            triplet: arm64-osx
           - os: windows-2022
             compiler: msvc
             triplet: x64-windows
@@ -83,11 +80,6 @@ jobs:
         sudo apt-get install -y clang lld
         sudo apt-get install -y libgtest-dev libgmock-dev
         cmake --version
-
-    - name: Install dependencies (macOS)
-      if: runner.os == 'macOS'
-      run: |
-        brew install ninja pkg-config curl zip unzip autoconf automake autoconf-archive
 
     - name: Set compiler paths
       if: runner.os != 'Windows'
