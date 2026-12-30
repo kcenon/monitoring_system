@@ -90,3 +90,27 @@ Release sync must reference the reviewed reusable workflow and validator commit.
 Promote it separately only after real release provenance and port hashes pass.
 The release-triggered workflow checks an already published tag; its enforcing
 prepublication boundary is the registry sync.
+
+## Scheduled workflow operations
+
+[Monitoring #707](https://github.com/kcenon/monitoring_system/issues/707)
+removes the duplicate `dependency-security-scan.yml` workflow (byte-identical to
+`cve-scan.yml`) and moves `cve-scan.yml` from daily to a weekly schedule,
+leaving five weekly schedules and zero daily schedules:
+
+| Workflow | UTC schedule | Purpose |
+| --- | --- | --- |
+| `sbom.yml` | Sunday 03:00 | Syft SBOM and Grype scan of that inventory |
+| `osv-scanner.yml` | Sunday 03:17 | OSV manifest and filesystem vulnerability scan |
+| `soak-diagnostic.yml` | Sunday 12:19 | Diagnostic memory/FD soak check |
+| `fuzzing.yml` | Monday 03:17 | libFuzzer `protobuf_wire_fuzzer` |
+| `cve-scan.yml` | Wednesday 04:37 | Trivy filesystem scan and license checks |
+
+`scheduled-workflow-health.yml` inspects completed default-branch scheduled
+runs of these five workflows via `scripts/scheduled_workflows.py` and opens or
+updates one marked tracking issue per workflow on non-success conclusions.
+
+```sh
+python3 scripts/scheduled_workflows.py audit \
+  --since <delivery-or-activation-time> --output scheduled-observation.json
+```
